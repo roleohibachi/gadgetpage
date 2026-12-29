@@ -364,38 +364,35 @@ export class Garmin {
     start?: number,
     mode: Mode = 4,
     action: 'initial' | 'older' | 'all' | 'manual' = 'older',
+    checked = new Set<number>(),
   ) {
     const recent = await this.list(() => {}, mode)
-    if (action === 'initial' && recent.length) return { recent, found: [], next: undefined }
-    const anchor = recent.reduce((min, item) => Math.min(min, item.index), 65536)
-    // Index zero is the directory. When this type is absent, also look just
-    // above the last visible FIT index for recently imported, unlisted files.
-    const first = start ?? (anchor !== 65536 ? anchor - 1 :
-      this.highestFit ? Math.min(65535, this.highestFit + 4) : undefined)
-    const slot = start === undefined ? this.lastUpload.get(mode) : undefined
-    if (first !== undefined)
-      check(Number.isInteger(first) && first >= 0 && first <= 65535, 'Invalid index')
-    let next = first
-    const found = []
     const all = action === 'all'
-    let limit = 20
-    if (all) {
-      check(start, 'No earlier indices to scan')
-      limit = start
-      for (const index of this.listed)
-        if (index > 0 && index <= start) limit--
-      this.log('Scanning remaining indices from #' + start + ' through #1')
-    }
+    if (start !== undefined)
+      check(Number.isInteger(start) && start >= 0 && start <= 65535, 'Invalid index')
+    const anchor = recent.reduce((min, item) => Math.min(min, item.index), 65536)
+    // Include gaps between listed files and a few newer, unlisted imports.
+    // An upload slot may be a high temporary index. Probe it separately.
+    const upper = Math.max(start ?? 0, this.highestFit ? Math.min(65535, this.highestFit + 4) : 0)
+    const slot = this.lastUpload.get(mode)
+    const available = (index: number) => !this.listed.has(index) && !checked.has(index)
+    let remaining = slot && slot > upper && available(slot) ? 1 : 0
+    for (let i = upper; i > 0; i--) if (available(i)) remaining++
+    if (action === 'initial' && recent.length)
+      return { recent, found: [], next: undefined, remaining }
+    let next = all ? upper : start ?? (anchor !== 65536 ? anchor - 1 : upper || undefined)
+    const found = []
+    const limit = all ? remaining : 20
+    if (all) this.log('Scanning ' + limit + ' unchecked indices through #1')
     let count = 0
-    let pending = slot
+    let pending = all || start === undefined ? slot : undefined
     while (pending || next) {
       const index = pending ?? next!
       if (pending) pending = undefined
-      else {
-        next = index - 1
-        if (index === slot) continue
-      }
-      if (this.listed.has(index)) continue
+      else next = index - 1
+      if (!available(index)) continue
+      checked.add(index)
+      remaining--
       this.log('Requesting header #' + index)
       let data: Uint8Array | undefined
       try {
@@ -417,7 +414,7 @@ export class Garmin {
       // Finish a group of five to include nearby matches without another tap.
       if (!all && (count === limit || (found.length && count % 5 === 0))) break
     }
-    return { recent, found, next }
+    return { recent, found, next, remaining }
   }
   async previous(progress: Progress, start?: number) {
     const items = await this.list(progress)

@@ -403,3 +403,21 @@ test('list all continues beyond matches and the normal cap through index one', a
   assert.ok(!logs.includes('Requesting header #0'))
   link.close()
 })
+
+test('list all fills gaps above the cursor and visits each unlisted index once', async () => {
+  mock = watch(true, 'hidden')
+  const logs = []
+  const link = new Link(line => logs.push(line), assert.fail)
+  await link.open(() => {})
+  const checked = new Set()
+  const session = link.protocol
+  const first = await session.older(() => {}, undefined, 8, 'older', checked)
+  assert.equal(first.remaining, 40)
+  const all = await session.older(() => {}, 12, 8, 'all', checked)
+  assert.equal(all.remaining, 0)
+  assert.equal(checked.size, 45)
+  assert.equal(logs.filter(line => line.startsWith('Requesting header #')).length, 45)
+  assert.ok(checked.has(1) && checked.has(40) && checked.has(46))
+  assert.ok(!checked.has(42))
+  link.close()
+})

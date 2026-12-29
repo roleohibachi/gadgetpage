@@ -18,6 +18,12 @@ let link, busy = false, ready = false, selected;
 let ending = false;
 let uploadInProgress = false;
 let cursor;
+const checked = new Set();
+function resetSearch() {
+    cursor = undefined;
+    checked.clear();
+    button('all').hidden = true;
+}
 const recent = el('recent');
 const startIndex = el('start-index');
 el('build').textContent = 'Build ' + build;
@@ -39,9 +45,7 @@ function render() {
     list.disabled = !ready || busy;
     startIndex.disabled = busy;
     button('older').disabled = list.disabled || cursor === 0;
-    button('all').disabled = list.disabled || !cursor;
-    if (!cursor)
-        button('all').hidden = true;
+    button('all').disabled = list.disabled;
     button('previous').disabled = list.disabled;
     upload.disabled = list.disabled || !selected;
     coords.disabled = pointName.disabled = kind.disabled = busy;
@@ -57,7 +61,7 @@ function close(message) {
     uploadInProgress = false;
     const old = link;
     link = undefined;
-    cursor = undefined;
+    resetSearch();
     old?.close();
     ready = busy = false;
     entries.replaceChildren();
@@ -267,11 +271,14 @@ function scan(start, action = 'manual') {
     const initial = action === 'initial';
     const title = (initial ? 'Listing ' : 'Searching earlier files for ') + titles[mode()];
     return transfer(title, async (p) => {
+        if (initial || action === 'manual')
+            resetSearch();
         if (initial)
             entries.replaceChildren();
-        const { recent, found, next } = await link.protocol.older(p, start, mode(), action);
+        const { recent, found, next, remaining } = await link.protocol.older(p, start, mode(), action, checked);
         cursor = next;
-        button('all').hidden = action !== 'older' || !next;
+        button('all').hidden = action !== 'older' || !remaining;
+        button('all').textContent = remaining > 100 ? 'List all (slow)' : 'List all';
         show(recent);
         show(found);
         if (initial && recent.length)
@@ -280,6 +287,8 @@ function scan(start, action = 'manual') {
             found.length ? found.length + ' matching files found. ' : 'No matches in this search. ';
         if (next === undefined)
             return result + 'Choose a starting index in Diagnostics to search further.';
+        if (!next && remaining)
+            return result + 'Use List all to check gaps between listed files.';
         if (!next && mode() === 8 && !entries.childElementCount)
             return 'No waypoint file found through index 1. The watch may store saved locations separately.';
         return result + (next ? 'Tap List older to continue.' : 'Reached the first index.');
@@ -292,7 +301,7 @@ function clearSelection() {
     render();
 }
 function updateKind() {
-    cursor = undefined;
+    resetSearch();
     entries.replaceChildren();
     save.hidden = true;
     const type = mode();
@@ -384,7 +393,7 @@ upload.onclick = () => {
         uploadInProgress = true;
         await link.protocol.upload(data, p, type);
         uploadInProgress = false;
-        cursor = undefined;
+        resetSearch();
         clearSelection();
         if (type === 8)
             return 'Watch acknowledged the file. Check Saved Locations.';
