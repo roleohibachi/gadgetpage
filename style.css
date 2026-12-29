@@ -155,7 +155,7 @@ progress {
   font-size: 14px;
   flex-wrap: wrap;
 }
-#older, #save {
+#older, #all, #save {
   margin-top: 16px;
 }
 details {

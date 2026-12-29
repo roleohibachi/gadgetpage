@@ -149,11 +149,12 @@ function readIdentity(b, kind, scanning = false) {
             check(d &&
                 d.global === 0 &&
                 d.offset >= 0 &&
-                i + d.length <= b.length &&
-                actual !== undefined && (scanning && kind === 32 ? matches(actual, 32) : actual === kind), kind === 6 ? 'Expected a FIT course' :
-                kind === 5 ? 'Expected a FIT workout' :
-                    kind === 8 ? 'Expected a FIT locations file' :
-                        kind === 4 ? 'Expected a FIT activity' : 'Expected a FIT monitoring file');
+                i + d.length <= b.length && actual !== undefined, 'Invalid or incomplete FIT file ID');
+            check(scanning && kind === 32 ? matches(actual, 32) : actual === kind, scanning ? 'FIT type ' + actual + ' does not match selected mode' :
+                kind === 6 ? 'Expected a FIT course' :
+                    kind === 5 ? 'Expected a FIT workout' :
+                        kind === 8 ? 'Expected a FIT locations file' :
+                            kind === 4 ? 'Expected a FIT activity' : 'Expected a FIT monitoring file');
             const stamp = d.time < 0 ? 0 : view(b).getUint32(i + d.time, d.little);
             const date = stamp && stamp !== 0xffffffff
                 ? new Date((stamp + 631065600) * 1000)

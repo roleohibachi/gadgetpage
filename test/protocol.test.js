@@ -371,10 +371,10 @@ test('empty list skips empty groups, stops on matches and bounds unsuccessful se
   const session = link.protocol
   let checked = 0
   const p = n => checked = n
-  const listed = await session.older(p, undefined, 4, true)
+  const listed = await session.older(p, undefined, 4, 'initial')
   assert.equal(listed.recent.length, 1)
   assert.equal(checked, 0)
-  const empty = await session.older(p, undefined, 5, true)
+  const empty = await session.older(p, undefined, 5, 'initial')
   assert.equal(empty.found[0].index, 44)
   assert.equal(checked, 5)
   const gap = await session.older(p, 51, 5)
@@ -385,5 +385,21 @@ test('empty list skips empty groups, stops on matches and bounds unsuccessful se
   assert.equal(checked, 20)
   assert.equal(none.next, 20)
   assert.equal(none.found.length, 0)
+  link.close()
+})
+
+test('list all continues beyond matches and the normal cap through index one', async () => {
+  mock = watch(true, 'hidden')
+  const logs = []
+  const link = new Link(line => logs.push(line), assert.fail)
+  await link.open(() => {})
+  const progress = []
+  const result = await link.protocol.older((n,total) => progress.push([n,total]), 46, 8, 'all')
+  assert.deepEqual(result.found.map(item => item.index), [46])
+  assert.equal(result.next, 0)
+  assert.deepEqual(progress.at(-1), [45,45])
+  assert.ok(logs.some(line => line.includes('Skipped #45 FIT type 6')))
+  assert.ok(logs.includes('Requesting header #1'))
+  assert.ok(!logs.includes('Requesting header #0'))
   link.close()
 })

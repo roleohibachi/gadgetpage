@@ -176,8 +176,12 @@ function readIdentity(b: Uint8Array, kind: DownloadKind, scanning = false) {
         d &&
           d.global === 0 &&
           d.offset >= 0 &&
-          i + d.length <= b.length &&
-          actual !== undefined && (scanning && kind === 32 ? matches(actual, 32) : actual === kind),
+          i + d.length <= b.length && actual !== undefined,
+        'Invalid or incomplete FIT file ID',
+      )
+      check(
+        scanning && kind === 32 ? matches(actual, 32) : actual === kind,
+        scanning ? 'FIT type ' + actual + ' does not match selected mode' :
         kind === 6 ? 'Expected a FIT course' :
           kind === 5 ? 'Expected a FIT workout' :
           kind === 8 ? 'Expected a FIT locations file' :

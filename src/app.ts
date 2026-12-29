@@ -49,6 +49,8 @@ function render() {
   list.disabled = !ready || busy
   startIndex.disabled = busy
   button('older').disabled = list.disabled || cursor === 0
+  button('all').disabled = list.disabled || !cursor
+  if (!cursor) button('all').hidden = true
   button('previous').disabled = list.disabled
   upload.disabled = list.disabled || !selected
   coords.disabled = pointName.disabled = kind.disabled = busy
@@ -266,14 +268,17 @@ function show(items: { kind?: DownloadKind; index: number; size: number; date: D
     entries.insertBefore(row, before ?? null)
   }
 }
-button('older').onclick = () => scan(cursor)
-list.onclick = () => scan(undefined, true)
-function scan(start?: number, initial = false) {
+button('older').onclick = () => scan(cursor, 'older')
+button('all').onclick = () => scan(cursor, 'all')
+list.onclick = () => scan(undefined, 'initial')
+function scan(start?: number, action: 'initial' | 'older' | 'all' | 'manual' = 'manual') {
+  const initial = action === 'initial'
   const title = (initial ? 'Listing ' : 'Searching earlier files for ') + titles[mode()]
   return transfer(title, async (p) => {
     if (initial) entries.replaceChildren()
-    const { recent, found, next } = await link!.protocol!.older(p, start, mode(), initial)
+    const { recent, found, next } = await link!.protocol!.older(p, start, mode(), action)
     cursor = next
+    button('all').hidden = action !== 'older' || !next
     show(recent)
     show(found)
     if (initial && recent.length)
@@ -282,6 +287,8 @@ function scan(start?: number, initial = false) {
       found.length ? found.length + ' matching files found. ' : 'No matches in this search. '
     if (next === undefined)
       return result + 'Choose a starting index in Diagnostics to search further.'
+    if (!next && mode() === 8 && !entries.childElementCount)
+      return 'No waypoint file found through index 1. The watch may store saved locations separately.'
     return result + (next ? 'Tap List older to continue.' : 'Reached the first index.')
   }, true)
 }

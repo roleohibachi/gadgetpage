@@ -359,9 +359,14 @@ export class Garmin {
       }
     }
   }
-  async older(progress: Progress, start?: number, mode: Mode = 4, initial = false) {
+  async older(
+    progress: Progress,
+    start?: number,
+    mode: Mode = 4,
+    action: 'initial' | 'older' | 'all' | 'manual' = 'older',
+  ) {
     const recent = await this.list(() => {}, mode)
-    if (initial && recent.length) return { recent, found: [], next: undefined }
+    if (action === 'initial' && recent.length) return { recent, found: [], next: undefined }
     const anchor = recent.reduce((min, item) => Math.min(min, item.index), 65536)
     // Index zero is the directory. When this type is absent, also look just
     // above the last visible FIT index for recently imported, unlisted files.
@@ -372,7 +377,15 @@ export class Garmin {
       check(Number.isInteger(first) && first >= 0 && first <= 65535, 'Invalid index')
     let next = first
     const found = []
-    const limit = 20
+    const all = action === 'all'
+    let limit = 20
+    if (all) {
+      check(start, 'No earlier indices to scan')
+      limit = start
+      for (const index of this.listed)
+        if (index > 0 && index <= start) limit--
+      this.log('Scanning remaining indices from #' + start + ' through #1')
+    }
     let count = 0
     let pending = slot
     while (pending || next) {
@@ -402,7 +415,7 @@ export class Garmin {
       }
       progress(++count, limit)
       // Finish a group of five to include nearby matches without another tap.
-      if (count === limit || (found.length && count % 5 === 0)) break
+      if (!all && (count === limit || (found.length && count % 5 === 0))) break
     }
     return { recent, found, next }
   }
