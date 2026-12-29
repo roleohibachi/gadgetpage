@@ -9,6 +9,7 @@ const progress = document.querySelector('progress'), status = el('status'), entr
 let link, busy = false, ready = false, workout;
 let uploadInProgress = false;
 let cursor;
+const legacy = el('legacy');
 const startIndex = el('start-index');
 const lines = [];
 function log(message) {
@@ -19,6 +20,8 @@ function log(message) {
     el('log').scrollTop = el('log').scrollHeight;
 }
 function render() {
+    legacy.disabled = !!link;
+    button('pair').disabled = !!link;
     connect.hidden = !!link;
     connect.disabled = !bluetooth;
     cancel.hidden = !link;
@@ -72,9 +75,11 @@ connect.onclick = async () => {
             status.textContent =
                 'Discovering services and waiting for the Garmin handshake…';
             timer = window.setTimeout(() => failed(current, new Error('Connection timeout.')), 60000);
-        });
+        }, legacy.checked, el('pair').checked);
         if (link !== current)
             return;
+        const pairing = el('pair');
+        pairing.checked = false;
         ready = true;
         busy = false;
         el('state').textContent = 'Connected · ' + name;

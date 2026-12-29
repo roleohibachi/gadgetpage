@@ -19,6 +19,7 @@ let link: Link | undefined,
   workout: Uint8Array | undefined
 let uploadInProgress = false
 let cursor: number | undefined
+const legacy = el('legacy') as HTMLInputElement
 const startIndex = el('start-index') as HTMLInputElement
 const lines: string[] = []
 function log(message: string) {
@@ -28,6 +29,8 @@ function log(message: string) {
   el('log').scrollTop = el('log').scrollHeight
 }
 function render() {
+  legacy.disabled = !!link
+  button('pair').disabled = !!link
   connect.hidden = !!link
   connect.disabled = !bluetooth
   cancel.hidden = !link
@@ -82,8 +85,10 @@ connect.onclick = async () => {
         () => failed(current, new Error('Connection timeout.')),
         60000,
       )
-    })
+    }, legacy.checked, (el('pair') as HTMLInputElement).checked)
     if (link !== current) return
+    const pairing = el('pair') as HTMLInputElement
+    pairing.checked = false
     ready = true
     busy = false
     el('state').textContent = 'Connected · ' + name

@@ -252,3 +252,28 @@ test('Garmin SDK workout with uint8 file type transfers intact', async () => {
   assert.deepEqual(Uint8Array.from(mock.uploaded), workout)
   link.close()
 })
+
+test('legacy selection skips Multi-Link on a dual-service watch', async () => {
+  mock = watch(false)
+  const multi = watch(true)
+  const legacyServices = mock.device.gatt.getPrimaryServices
+  mock.device.gatt.getPrimaryServices = async () => [
+    ...(await multi.device.gatt.getPrimaryServices()),
+    ...(await legacyServices()),
+  ]
+  const link = new Link(() => {}, assert.fail)
+  assert.equal(await link.open(() => {}, true), 'GFDI V1')
+  assert.equal(multi.lengths.length, 0)
+  assert.equal((await link.protocol.list(() => {}))[0].index, 42)
+  link.close()
+})
+
+test('setup completion is opt-in on the first connection', async () => {
+  for (const pairing of [false, true]) {
+    mock = watch(true)
+    const link = new Link(() => {}, assert.fail)
+    await link.open(() => {}, false, pairing)
+    assert.deepEqual(mock.events, pairing ? [8, 4, 0, 14] : [8])
+    link.close()
+  }
+})

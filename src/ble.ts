@@ -106,7 +106,7 @@ export class Link {
     this.device?.removeEventListener('gattserverdisconnected', this.lost)
     this.device?.gatt.disconnect()
   }
-  async open(selected: (label: string) => void) {
+  async open(selected: (label: string) => void, legacy = false, finishPairing = false) {
     check(bluetooth, 'Web Bluetooth unavailable')
     this.log('Opening Bluetooth device chooser')
     const device = await bluetooth.requestDevice({
@@ -157,6 +157,7 @@ export class Link {
       const map = maps.get(p.service)
       if (!map) continue
       const multi = p.service === uuid('2800')
+      if (legacy && multi) continue
       const pairs = multi
         ? [...p.pairs, ...p.pairs.map(([rx]) => [rx, rx])]
         : p.pairs
@@ -186,7 +187,7 @@ export class Link {
         rx.addEventListener('characteristicvaluechanged', this.notified)
         await rx.startNotifications()
         check(!this.closed, 'Cancelled')
-        await protocol.start()
+        await protocol.start(finishPairing)
         return p.name
       }
     }

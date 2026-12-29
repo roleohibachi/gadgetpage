@@ -13,6 +13,17 @@ For local testing with an Android phone connected by USB and authorized for ADB,
 
 Open http://localhost:8794/ in Android Chrome. USB only forwards the page in this setup. All watch transfers use BLE. A plain HTTP LAN address will not work. If hosting the page on HTTPS, no USB connection is needed.
 
+## Linux Chrome pairing
+
+On the Forerunner 920XT with firmware 10.20, Chrome showed “paired” before Linux had saved a bond. The following sequence succeeded on the test PC.
+
+1. Disconnect the phone and put the watch in Settings → Bluetooth → Pair Mobile Device.
+2. Pair through Linux Bluetooth settings or bluetoothctl. Enter the watch passcode and verify that bluetoothctl info for the watch shows both Paired and Bonded as yes.
+3. While the watch is waiting for Garmin Connect, check **Finish pairing on this computer**, leave **Use legacy GFDI** unchecked and click **Connect watch**.
+4. Tap **List activities**. The test watch acknowledged setup and returned one activity and five monitoring files. On later connections, leave both options unchecked.
+
+Multi-Link registration returned status 2 before OS pairing and status 0 after bonding. The completion events follow registration. Reconnection without repeating setup still needs a hardware check.
+
 ## First hardware checks
 
 1. Begin with the 920XT. Record its firmware, Android version and Chrome version. Disconnect competing companion apps temporarily. Keep existing bonds intact. Put the watch in phone pairing mode if it is not visible.
@@ -29,7 +40,7 @@ Keep the tab visible and the screen awake. Cancel or disconnect ends the app ses
 - src/ble.ts discovers characteristics within each service. It prefers plain Multi-Link, then GFDI V1 and V0. It also handles single-characteristic Multi-Link watches.
 - src/garmin.ts runs one operation at a time, handling device information, capability negotiation, supported file types and the legacy directory transfer protocol. Writes are serialized, with 19 bytes of framed data plus a one-byte channel for Multi-Link. There is no MTU probing or automatic replay. A stalled write times out after 12 seconds and a missing protocol response after 20 seconds.
 - src/wire.ts implements COBS, packet and running CRCs, directory parsing and FIT checks. File checks cover header, size, CRC and file_id type, not every record or sport-specific constraint. Limits are 64 MiB per download and 8 MiB per workout.
-- No file deletion, archive flags, watch settings, time updates or setup-wizard completion commands are sent. Initial vendor onboarding may still be needed. The browser and OS manage Bluetooth bonding.
+- On first connection after OS pairing, select **Finish pairing on this computer** if the watch is waiting for its companion app. This sends pair, sync and setup completion events after the handshake. The option defaults to off. No file deletion, archive flags, watch settings or time updates are sent. Initial vendor onboarding may still be needed. The browser and OS manage Bluetooth bonding.
 - Connection diagnostics → Check newer file protocol requests the first File Access page without excluding synced files. It reports counts only and leaves archive flags alone. A timeout closes the connection.
 - Reliable Multi-Link, full protobuf file sync, calendar scheduling, chained FIT files, ANT+, USB watch transfer and background sync are outside this prototype. A watch requiring newer sync may report an empty or incomplete directory. Stock iOS Safari lacks Web Bluetooth.
 

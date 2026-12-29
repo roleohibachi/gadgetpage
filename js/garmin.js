@@ -85,7 +85,8 @@ export class Garmin {
                     if (packet[1] === 6)
                         this.queue(control(0, 1));
                     if (packet[1] === 1 && short(packet, 10) === 1) {
-                        check(packet[12] === 0 && packet[13], 'GFDI registration failed');
+                        this.log('GFDI registration status ' + packet[12] + ', channel ' + (packet[13] ?? 'absent'));
+                        check(packet[12] === 0 && packet[13], 'Multi-Link registration failed (status ' + packet[12] + '). Disconnect the phone and try Use legacy GFDI.');
                         check(!packet[14], 'Watch requires reliable Multi-Link, currently unsupported');
                         this.channel = packet[13];
                         this.log('Multi-Link channel ' + this.channel);
@@ -242,7 +243,7 @@ export class Garmin {
             ')');
         return response.subarray(id === TYPES ? 3 : 4);
     }
-    async start() {
+    async start(finishPairing = false) {
         if (this.multi)
             this.queue(control(5, 0));
         await this.wait(() => this.info && this.configured, 'device information and configuration');
@@ -256,6 +257,17 @@ export class Garmin {
         if (names.length)
             this.log('File types ' + names.join(', '));
         this.send(EVENT, bytes(8, 0));
+        if (finishPairing) {
+            // First connection sequence from GarminSupport.completeInitialization.
+            for (const [event, name] of [
+                [4, 'pair complete'],
+                [0, 'sync complete'],
+                [14, 'setup wizard complete'],
+            ]) {
+                this.log('Sending ' + name);
+                this.send(EVENT, bytes(event, 0));
+            }
+        }
         await this.writes;
         if (this.stopped)
             throw this.stopped;

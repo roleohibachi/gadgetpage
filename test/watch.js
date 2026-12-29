@@ -21,6 +21,7 @@ export function watch(multi = false, fault = '') {
     activity = fit(4),
     uploaded = [],
     commands = [],
+    events = [],
     lengths = []
   const directory = bytes(
     u16(42),
@@ -59,6 +60,7 @@ export function watch(multi = false, fault = '') {
   }
   function handle(id, b) {
     commands.push(id)
+    if (id === 5030) events.push(b[0])
     const reply = (...data) => send(5000, bytes(u16(id), 0, ...data))
     if (id === 5000 && short(b) === 5004) {
       if (b[3] === 2) return
@@ -186,5 +188,5 @@ export function watch(multi = false, fault = '') {
       },
     ],
   }
-  return { device, commands, lengths, uploaded }
+  return { device, commands, lengths, uploaded, events }
 }

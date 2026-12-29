@@ -202,3 +202,5 @@ footer {
 
 .earlier { display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-top:16px }
 #start-index { width:95px; font:inherit; padding:8px; border:1px solid #829894; border-radius:8px }
+
+#legacy { accent-color: #a1efcb; margin: 0 5px 18px 0; }
