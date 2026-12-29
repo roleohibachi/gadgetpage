@@ -131,7 +131,7 @@ export function watch(multi = false, fault = '') {
     }
     if (id === 5005) {
       if (fault === 'full') return reply(2, u16(0), 128, 5, u16(0))
-      if (b[4] !== 128 || b[5] !== (['course', 'wrong-type'].includes(fault) ? 6 : 5) || b.length !== 22)
+      if (b[4] !== 128 || b[5] !== (['course', 'wrong-type', 'slow'].includes(fault) ? 6 : 5) || b.length !== 22)
         throw Error('Invalid create')
       reply(0, u16(22), 128, fault === 'wrong-type' ? 5 : b[5], u16(1))
     }
@@ -147,14 +147,21 @@ export function watch(multi = false, fault = '') {
       reply(0, u32(uploaded.length + Number(fault === 'wrong-offset')))
     }
   }
+  const lifecycle = []
   let writing = false
   async function write(b) {
     if (writing) throw Error('Concurrent write')
     writing = true
     await Promise.resolve()
     lengths.push(b.length)
+    if (fault === 'slow' && commands.includes(5003))
+      await new Promise(resolve => setTimeout(resolve, 5))
     if (multi && !b[0]) {
-      if (b[1] === 5) notify(bytes(0, 6, u32(2), u32(0)))
+      if (b[1] === 2) {
+        if (short(b, 10) !== 1 || b[12] !== 7) throw Error('Wrong channel')
+        lifecycle.push('close channel')
+        notify(bytes(0, 3, u32(2), u32(0), u16(1), 7, 0))
+      } else if (b[1] === 5) notify(bytes(0, 6, u32(2), u32(0)))
       else {
         if (fault === 'registration') {
           notify(bytes(0, 1, u32(2), u32(0), 1, 0, 2))
@@ -172,6 +179,7 @@ export function watch(multi = false, fault = '') {
     uuid: uuid(multi ? '2810' : 'cd28'),
     properties: { notify: true },
     getDescriptors: async () => [{ uuid: 'test-cccd' }],
+    stopNotifications: async () => { lifecycle.push('stop notifications') },
     startNotifications: async () => {
       if (!multi) hello()
     },
@@ -185,7 +193,7 @@ export function watch(multi = false, fault = '') {
   device.name = 'Test Garmin'
   device.gatt = {
     connect: async () => {},
-    disconnect: () => {},
+    disconnect: () => { lifecycle.push('disconnect') },
     getPrimaryServices: async () => [
       {
         uuid: uuid(multi ? '2800' : '2401'),
@@ -193,5 +201,5 @@ export function watch(multi = false, fault = '') {
       },
     ],
   }
-  return { device, commands, lengths, uploaded, events }
+  return { device, commands, lengths, uploaded, events, lifecycle }
 }

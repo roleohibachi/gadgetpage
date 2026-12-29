@@ -33,7 +33,7 @@ Multi-Link registration returned status 2 before OS pairing and status 0 after b
 5. Only after read tests succeed, choose a known compatible, disposable structured workout FIT file. **Send to watch** writes a new file. Verify the name and steps and start the workout on the watch. Acknowledgement alone does not establish that the workout is usable. Interrupted uploads can leave a partial or duplicate file. Inspect the watch before retrying.
 6. Repeat on the fēnix 7S. Compare the selected transport, directory contents and throughput. If a session fails, keep the diagnostic log and note the last action and any watch prompt. Review logs for identifying information before sharing. They contain timestamps, identifiers for services and product model, firmware, sizes, status codes and browser errors, without raw FIT or Bluetooth packet contents.
 
-Keep the tab visible and the screen awake. Cancel or disconnect ends the app session. Android can retain pairing and browser permissions. Files and diagnostics stay in page memory until reload or page disposal, apart from downloads you save.
+Keep the tab visible and the screen awake. Cancel waits for the current upload block, closes the Multi-Link channel and stops notifications before disconnecting. After six seconds the browser disconnects even if cleanup is still pending. Check the watch for a partial file before retrying. Android can retain pairing and browser permissions. Files and diagnostics stay in page memory until reload or page disposal, apart from downloads you save.
 
 ## Protocol and limits
 

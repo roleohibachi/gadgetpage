@@ -83,6 +83,7 @@ export class Link {
         this.log = log;
         this.fail = fail;
     }
+    ending = false;
     lost = () => this.fail(new Error('Watch disconnected'));
     notified = () => {
         const v = this.rx.value;
@@ -96,6 +97,34 @@ export class Link {
         if (this.sizes.size)
             this.log('RX bytes × count: ' +
                 Array.from(this.sizes, ([s, n]) => s + '×' + n).join(', '));
+    }
+    async disconnect() {
+        if (this.closed || this.ending)
+            return;
+        this.ending = true;
+        const cleanup = async () => {
+            await this.protocol?.release();
+            if (this.closed)
+                return;
+            await this.rx?.stopNotifications();
+            this.log('Notifications stopped');
+        };
+        let timer;
+        try {
+            await Promise.race([
+                cleanup(),
+                new Promise((_, reject) => {
+                    timer = setTimeout(() => reject(new Error('Bluetooth cleanup timed out')), 6000);
+                }),
+            ]);
+        }
+        catch (error) {
+            this.log('Disconnect cleanup · ' + error.message);
+        }
+        finally {
+            clearTimeout(timer);
+            this.close();
+        }
     }
     close() {
         if (this.closed)
@@ -181,6 +210,7 @@ export class Link {
                 this.rx = rx;
                 rx.addEventListener('characteristicvaluechanged', this.notified);
                 await rx.startNotifications();
+                this.log('Notifications started on ' + rx.uuid);
                 check(!this.closed, 'Cancelled');
                 await protocol.start(finishPairing);
                 check(!this.closed, 'Cancelled');

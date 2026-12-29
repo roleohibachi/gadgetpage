@@ -8,6 +8,7 @@ interface Characteristic extends EventTarget {
   value: DataView
   getDescriptors(): Promise<{ uuid: string }[]>
   startNotifications(): Promise<unknown>
+  stopNotifications(): Promise<unknown>
   writeValueWithResponse(b: Uint8Array): Promise<void>
   writeValueWithoutResponse(b: Uint8Array): Promise<void>
 }
@@ -113,6 +114,7 @@ export class Link {
     private log: (s: string) => void,
     private fail: (e: Error) => void,
   ) {}
+  private ending = false
   private lost = () => this.fail(new Error('Watch disconnected'))
   private notified = () => {
     const v = this.rx!.value
@@ -127,6 +129,30 @@ export class Link {
         'RX bytes × count: ' +
           Array.from(this.sizes, ([s, n]) => s + '×' + n).join(', '),
       )
+  }
+  async disconnect() {
+    if (this.closed || this.ending) return
+    this.ending = true
+    const cleanup = async () => {
+      await this.protocol?.release()
+      if (this.closed) return
+      await this.rx?.stopNotifications()
+      this.log('Notifications stopped')
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      await Promise.race([
+        cleanup(),
+        new Promise<void>((_, reject) => {
+          timer = setTimeout(() => reject(new Error('Bluetooth cleanup timed out')), 6000)
+        }),
+      ])
+    } catch (error) {
+      this.log('Disconnect cleanup · ' + (error as Error).message)
+    } finally {
+      clearTimeout(timer)
+      this.close()
+    }
   }
   close() {
     if (this.closed) return
@@ -220,6 +246,7 @@ export class Link {
         this.rx = rx
         rx.addEventListener('characteristicvaluechanged', this.notified)
         await rx.startNotifications()
+        this.log('Notifications started on ' + rx.uuid)
         check(!this.closed, 'Cancelled')
         await protocol.start(finishPairing)
         check(!this.closed, 'Cancelled')

@@ -250,3 +250,23 @@ test('GPX geometry encodes a validated FIT course with a UTF-8 name and metric l
   validateFit(result.data, 6)
   await assert.rejects(encodeCourse([points[0],points[0]], 'Empty'), /length/)
 })
+
+test('cancel mid-block drains one frame, releases notifications and reconnects to the same watch', async () => {
+  mock = watch(true, 'slow')
+  const link = new Link(() => {}, assert.fail)
+  await link.open(() => {})
+  const { readFileSync } = await import('node:fs')
+  const course = new Uint8Array(readFileSync(new URL('../gp-course.fit', import.meta.url)))
+  const upload = assert.rejects(link.protocol.upload(course, () => {}, 6), /Cancelled/)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.ok(mock.commands.includes(5003))
+  await link.disconnect()
+  await upload
+  assert.equal(mock.uploaded.length, 19)
+  assert.deepEqual(mock.lifecycle, ['close channel','stop notifications','disconnect'])
+  assert.deepEqual(mock.events,[8])
+  const next = new Link(() => {}, assert.fail)
+  await next.open(() => {}, mock.device)
+  assert.equal((await next.protocol.list(() => {}))[0].index,42)
+  await next.disconnect()
+})

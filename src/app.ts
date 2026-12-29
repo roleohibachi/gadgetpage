@@ -19,6 +19,7 @@ let link: Link | undefined,
   busy = false,
   ready = false,
   selected: { data: Uint8Array; kind: 5 | 6 } | undefined
+let ending = false
 let uploadInProgress = false
 let cursor: number | undefined
 const recent = el('recent')
@@ -34,6 +35,7 @@ function render() {
   recent.hidden = !!link || !recent.childElementCount
   connect.hidden = !!link
   connect.disabled = !bluetooth
+  cancel.disabled = ending
   cancel.hidden = !link
   cancel.textContent = busy ? 'Cancel & disconnect' : 'Disconnect'
   list.disabled = !ready || busy
@@ -49,6 +51,7 @@ function render() {
   if (!busy) progress.hidden = true
 }
 function close(message: string) {
+  ending = false
   uploadInProgress = false
   const old = link
   link = undefined
@@ -127,8 +130,23 @@ async function openWatch(device?: Device) {
     clearTimeout(timer)
   }
 }
-cancel.onclick = () =>
-  close(busy ? 'Cancelled. Reconnect to retry.' : 'Disconnected from watch.')
+cancel.onclick = async () => {
+  const current = link
+  if (!current || ending) return
+  const message = busy ? 'Cancelled. Reconnect to retry.' : 'Disconnected from watch.'
+  if (!ready) return close(message)
+  ending = true
+  ready = false
+  busy = true
+  render()
+  el('state').textContent = 'Disconnecting'
+  status.textContent = uploadInProgress
+    ? 'Stopping after the current block…'
+    : 'Closing Bluetooth session…'
+  log(status.textContent)
+  await current.disconnect()
+  if (current === link) close(message)
+}
 window.addEventListener('pagehide', () => close('Session closed.'))
 async function transfer(
   title: string,
@@ -147,13 +165,13 @@ async function transfer(
   log(title)
   try {
     const result = await run((n, total) => {
-      if (link !== current) return
+      if (link !== current || ending) return
       count = n
       progress.max = total
       progress.value = n
       status.textContent = title + ' · ' + Math.floor((100 * n) / total) + '%'
     })
-    if (link !== current) return
+    if (link !== current || ending) return
     const elapsed = performance.now() - start
     if (scanning) log('Checked ' + count + ' indices')
     else
@@ -170,7 +188,7 @@ async function transfer(
     busy = false
     render()
   } catch (e) {
-    failed(current, e as Error)
+    if (!ending) failed(current, e as Error)
   }
 }
 function offer(data: Uint8Array, name: string) {

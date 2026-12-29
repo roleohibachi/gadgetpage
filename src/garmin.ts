@@ -37,6 +37,9 @@ export class Garmin {
   private listed = new Set<number>()
   private decoder = new Decoder()
   private channel = 0
+  private closing = false
+  private pendingChunk?: Promise<Uint8Array>
+  private channelClosed?: () => void
   private maxPacket = 375
   private writes = Promise.resolve()
   private inbox: Packet[] = []
@@ -61,6 +64,22 @@ export class Garmin {
     this.interrupt()
     this.wake?.()
   }
+  async release() {
+    this.closing = true
+    // An upload block can span many BLE writes. Let the watch acknowledge it
+    // before closing our channel, while blocking any subsequent blocks.
+    if (this.pendingChunk) {
+      this.log('Waiting for the current upload block')
+      await this.pendingChunk
+    }
+    await this.writes
+    if (this.stopped || !this.channel) return
+    const closed = new Promise<void>((resolve) => { this.channelClosed = resolve })
+    this.log('Closing Multi-Link channel ' + this.channel)
+    this.queue(bytes(0, 2, u32(2), u32(0), u16(1), this.channel))
+    await this.writes
+    await Promise.race([closed, this.interrupted])
+  }
   private fatal(error: Error) {
     if (!this.stopped) {
       this.stop(error)
@@ -84,6 +103,7 @@ export class Garmin {
       .catch((e) => this.fatal(e))
   }
   private send(id: number, body = new Uint8Array()) {
+    if (this.closing) return
     const wire = frame(id, body)
     for (let i = 0; i < wire.length; i += 19) {
       const part = wire.subarray(i, i + 19)
@@ -99,6 +119,14 @@ export class Garmin {
       if (this.multi) {
         if (packet[0] === 0) {
           if (int(packet, 2) !== 2 || int(packet, 6) !== 0) return
+          if (this.closing) {
+            if (packet[1] === 3 && packet.length >= 14 &&
+                short(packet, 10) === 1 && packet[12] === this.channel) {
+              this.log('Channel close status ' + packet[13])
+              this.channelClosed?.()
+            }
+            return
+          }
           if (packet[1] === 6) this.queue(control(0, 1))
           if (packet[1] === 1 && short(packet, 10) === 1) {
             this.log('GFDI registration status ' + packet[12] + ', channel ' + (packet[13] ?? 'absent'))
@@ -204,6 +232,7 @@ export class Garmin {
     return p.body
   }
   private async request(id: number, body = new Uint8Array()) {
+    check(!this.closing, 'Cancelled')
     this.send(id, body)
     const response = await this.next(STATUS)
     check(
@@ -457,13 +486,16 @@ export class Garmin {
     while (pos < file.length) {
       const chunk = file.subarray(pos, pos + this.maxPacket - 13)
       sum = crc(chunk, sum)
-      const reply = await this.request(
+      this.pendingChunk = this.request(
         DATA,
         bytes(0, u16(sum), u32(pos), chunk),
       )
+      const reply = await this.pendingChunk
+      this.pendingChunk = undefined
       pos += chunk.length
       this.log(name + ' acknowledged ' + int(reply) + ' of ' + file.length + ' bytes')
       check(int(reply) === pos, 'Wrong ' + name.toLowerCase() + ' acknowledgement offset')
+      check(!this.closing, 'Cancelled')
       progress(pos, file.length)
     }
     this.send(EVENT, bytes(0, 0))
