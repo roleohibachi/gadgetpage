@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { bluetooth, Link, recentWatches, forgetWatch, type Device } from './ble.js'
+import { FitZip } from './zip.js'
 import { build } from './build.js'
 import { coordinates, locations, readLocations, waypointGpx, type Location } from './locations.js'
 import { convertGpx, waypoints } from './course.js'
@@ -34,6 +35,7 @@ function resetSearch() {
   cursor = undefined
   checked.clear()
   button('all').hidden = true
+  button('older').textContent = 'List older'
 }
 const recent = el('recent')
 const startIndex = el('start-index') as HTMLInputElement
@@ -60,6 +62,7 @@ function render() {
   upload.disabled = list.disabled || !selected
   coords.disabled = pointName.disabled = kind.disabled = busy
   file.disabled = busy
+  button('zip').disabled = list.disabled
   button('download-all').disabled = list.disabled
   waypointFormat.disabled = busy
   entries
@@ -75,7 +78,9 @@ function close(message: string) {
   resetSearch()
   old?.close()
   ready = busy = false
+  const partial = !save.hidden && save.download.endsWith('-partial.zip')
   clearEntries()
+  save.hidden = !partial
   el('state').textContent = 'Disconnected'
   el('watch').textContent = 'Connect your watch'
   status.textContent = message
@@ -210,11 +215,11 @@ async function transfer(
     if (!ending) failed(current, e as Error)
   }
 }
-function offer(data: Uint8Array, name: string) {
+function offer(data: Uint8Array | Blob, name: string) {
   if (save.hasAttribute('href')) URL.revokeObjectURL(save.href)
   save.download = name
   save.href = URL.createObjectURL(
-    new Blob([data], { type: name.endsWith('.gpx') ? 'application/gpx+xml' : 'application/octet-stream' }),
+    data instanceof Blob ? data : new Blob([data], { type: name.endsWith('.gpx') ? 'application/gpx+xml' : 'application/octet-stream' }),
   )
   save.textContent = 'Save ' + name
   save.hidden = false
@@ -244,6 +249,8 @@ button('previous').onclick = () => {
 const waypointFormat = el('waypoint-format') as HTMLSelectElement
 const waypointFiles = new Map<number, { data: Uint8Array; points: Location[] }>()
 function clearEntries() {
+  listedFiles.clear()
+  button('zip').hidden = true
   waypointFiles.clear()
   entries.replaceChildren()
   el('waypoint-tools').hidden = true
@@ -311,9 +318,45 @@ async function loadWaypoints(items: { index: number }[]) {
   el('waypoint-tools').hidden = count === 0
   return count
 }
-function show(items: { kind?: DownloadKind; index: number; size: number; date: Date | null }[]) {
+type ListedFile = { kind?: DownloadKind; index: number; size: number; date: Date | null }
+const listedFiles = new Map<number, ListedFile>()
+function fitFilename(item: ListedFile) {
+  const day = item.date?.toISOString().slice(0, 10) || 'undated'
+  return prefixes[mode()] + '-' + day + '-' + item.index + '.fit'
+}
+button('zip').onclick = () => {
+  const items = Array.from(listedFiles.values())
+  if (!items.length) return
+  const name = mode() === 32 ? 'monitoring' : titles[mode()]
+  return transfer('Downloading ' + items.length + ' ' + name, async update => {
+    const current = link!
+    const archive = new FitZip()
+    let done = 0
+    let total = items.reduce((sum, item) => sum + item.size, 0)
+    try {
+      for (const item of items) {
+        if (ending || current !== link) throw new Error('Cancelled')
+        const data = await current.protocol!.download(item.index, (n, size) =>
+          update(done + n, total - item.size + size), item.kind)
+        archive.add(fitFilename(item), data, item.date)
+        total += data.length - item.size
+        done += data.length
+      }
+    } catch (error) {
+      if (!archive.count || current !== link) throw error
+      offer(archive.finish(), name + '-partial.zip')
+      throw new Error((error as Error).message + ' Offered ' + archive.count + ' verified files in a partial ZIP.')
+    }
+    offer(archive.finish(), name + '.zip')
+    return archive.count + (archive.count === 1 ? ' FIT file' : ' FIT files') + ' verified and bundled in ZIP.'
+  })
+}
+function show(items: ListedFile[]) {
   for (const item of items) {
-    if (entries.querySelector('[data-index="' + item.index + '"]')) continue
+    if (listedFiles.has(item.index)) continue
+    listedFiles.set(item.index, item)
+    button('zip').hidden = false
+    button('zip').textContent = 'Download all (ZIP · ' + listedFiles.size + ')'
     const row = document.createElement('div'),
       get = document.createElement('button')
     const label = prefixes[mode()]
@@ -328,14 +371,7 @@ function show(items: { kind?: DownloadKind; index: number; size: number; date: D
     get.onclick = () =>
       transfer('Downloading ' + label, async (update) => {
         const data = await link!.protocol!.download(item.index, update, item.kind)
-        offer(
-          data,
-          label + '-' +
-            (item.date?.toISOString().slice(0, 10) || 'undated') +
-            '-' +
-            item.index +
-            '.fit',
-        )
+        offer(data, fitFilename(item))
         return 'FIT file verified. Use the save link if the download did not start.'
       })
     row.append(get)
@@ -355,9 +391,11 @@ function scan(start?: number, action: 'initial' | 'older' | 'all' | 'manual' = '
     if (initial || action === 'manual') resetSearch()
     if (initial) clearEntries()
     const { recent, found, next, remaining } = await link!.protocol!.older(p, start, mode(), action, checked)
-    cursor = next
-    button('all').hidden = action !== 'older' || !remaining
-    button('all').textContent = remaining > 100 ? 'List all (slow)' : 'List all'
+    cursor = !remaining ? 0 : next
+    const finish = remaining > 0 && remaining <= 100
+    if (finish && next === 0) cursor = undefined
+    button('older').textContent = finish ? 'List all' : 'List older'
+    button('all').hidden = remaining <= 100 || (action !== 'older' && next !== 0)
     if (mode() === 8) {
       const count = await loadWaypoints([...recent, ...found])
       if (count && entries.querySelector('[data-raw]'))
@@ -375,10 +413,10 @@ function scan(start?: number, action: 'initial' | 'older' | 'all' | 'manual' = '
       found.length ? found.length + ' matching files found. ' : 'No matches in this search. '
     if (next === undefined)
       return result + 'Choose a starting index in Diagnostics to search further.'
-    if (!next && remaining) return result + 'Use List all to check gaps between listed files.'
+    if (remaining) return result + 'Tap ' + button(cursor === 0 ? 'all' : 'older').textContent + ' to continue.'
     if (!next && mode() === 8 && !entries.childElementCount)
       return 'No waypoint file found through index 1. The watch may store saved locations separately.'
-    return result + (next ? 'Tap List older to continue.' : 'Reached the first index.')
+    return result + 'Reached the first index.'
   }, true)
 }
 function clearSelection() {

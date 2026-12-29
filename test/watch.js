@@ -48,7 +48,7 @@ export function watch(multi = false, fault = '') {
     }
   }
   function hello() {
-    send(5024, bytes(u16(150), u16(123), u32(0), u16(456), u16(32), 0, 0, 0))
+    send(5024, bytes(u16(150), u16(fault.startsWith('920') ? 1765 : 123), u32(0), u16(456), u16(32), 0, 0, 0))
     send(5101, bytes(1, u32(1)))
     send(5050, bytes(1, 9))
   }
@@ -84,6 +84,11 @@ export function watch(multi = false, fault = '') {
         short(b) === 42 || (fault === 'history' && short(b) === 40)
           ? activity
           : directory
+      if (fault.startsWith('920') && short(b)) {
+        if (short(b) === 10) file = fit(fault === '920' ? 8 : 4)
+        else if (short(b) === 45) file = fit(8)
+        else return reply(1, u32(0))
+      }
       if (fault === 'hidden' && short(b)) {
         const kinds = { 46: 8, 45: 6, 44: 5, 43: 15, 41: 28, 40: 32 }
         if (!kinds[short(b)]) return reply(1, u32(0))
@@ -100,7 +105,8 @@ export function watch(multi = false, fault = '') {
         const stream = fit(short(b) - 100)
         file = bytes(stream, stream)
       }
-      if (['headers', 'total', 'ignored'].includes(fault) && short(b) !== 0) {
+      if (fault === 'partial' && short(b) === 39 && !int(b, 9)) return reply(1, u32(0))
+      if (['headers', 'total', 'ignored', 'partial'].includes(fault) && short(b) !== 0 && short(b) !== 42) {
         if (![41, 40, 39].includes(short(b))) return reply(1, u32(0))
         const payload = bytes(
           64,

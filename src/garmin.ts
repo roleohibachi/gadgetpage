@@ -35,6 +35,7 @@ type Progress = (count: number, total: number) => void
 class MissingIndex extends Error {}
 class RangeTooLong extends MissingIndex {}
 export class Garmin {
+  private product = 0
   private highestFit = 0
   private lastUpload = new Map<Mode, number>()
   private listed = new Set<number>()
@@ -155,10 +156,11 @@ export class Garmin {
   private message(id: number, b: Uint8Array) {
     if (id === INFO) {
       const version = short(b)
+      this.product = short(b, 2)
       this.maxPacket = Math.min(short(b, 10) || 375, 4096)
       this.log(
         'Product ' +
-          short(b, 2) +
+          this.product +
           ' · firmware ' +
           (short(b, 8) / 100).toFixed(2) +
           ' · GFDI packet limit ' +
@@ -367,29 +369,31 @@ export class Garmin {
     checked = new Set<number>(),
   ) {
     const recent = await this.list(() => {}, mode)
-    const all = action === 'all'
     if (start !== undefined)
       check(Number.isInteger(start) && start >= 0 && start <= 65535, 'Invalid index')
     const anchor = recent.reduce((min, item) => Math.min(min, item.index), 65536)
     // Include gaps between listed files and a few newer, unlisted imports.
     // An upload slot may be a high temporary index. Probe it separately.
-    const upper = Math.max(start ?? 0, this.highestFit ? Math.min(65535, this.highestFit + 4) : 0)
+    // Observed LCTNS.FIT on the 920XT. Verify its type like any other candidate.
+    const hint = mode === 8 && this.product === 1765 ? 10 : 0
+    const upper = Math.max(hint, start ?? 0, this.highestFit ? Math.min(65535, this.highestFit + 4) : 0)
     const slot = this.lastUpload.get(mode)
     const available = (index: number) => !this.listed.has(index) && !checked.has(index)
     let remaining = slot && slot > upper && available(slot) ? 1 : 0
     for (let i = upper; i > 0; i--) if (available(i)) remaining++
     if (action === 'initial' && recent.length)
       return { recent, found: [], next: undefined, remaining }
+    const all = action === 'all' || (action === 'older' && remaining <= 100)
     let next = all ? upper : start ?? (anchor !== 65536 ? anchor - 1 : upper || undefined)
     const found = []
     const limit = all ? remaining : 20
     if (all) this.log('Scanning ' + limit + ' unchecked indices through #1')
     let count = 0
-    let pending = all || start === undefined ? slot : undefined
-    while (pending || next) {
-      const index = pending ?? next!
-      if (pending) pending = undefined
-      else next = index - 1
+    const priority = all || start === undefined ? [hint, slot].filter((n): n is number => !!n) : []
+    while (priority.length || next) {
+      const preferred = priority.shift()
+      const index = preferred ?? next!
+      if (preferred === undefined) next = index - 1
       if (!available(index)) continue
       checked.add(index)
       remaining--
@@ -412,6 +416,7 @@ export class Garmin {
       }
       progress(++count, limit)
       // Finish a group of five to include nearby matches without another tap.
+      if (!all && index === hint && found.length) break
       if (!all && (count === limit || (found.length && count % 5 === 0))) break
     }
     return { recent, found, next, remaining }

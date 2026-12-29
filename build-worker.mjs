@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
 
 const files = [
-  'js/locations.js', 'js/course.js', 'vendor/fit-route/encoder.js', 'vendor/fit-route/types.js',
+  'js/zip.js', 'js/locations.js', 'js/course.js', 'vendor/fit-route/encoder.js', 'vendor/fit-route/types.js',
   'vendor/fit-route/mesg.js', 'vendor/fit-route/crc.js', 'vendor/fit-route/LICENCE',
   'index.html', 'style.css', 'js/app.js', 'js/ble.js', 'js/garmin.js',
   'js/wire.js', 'gp-test.fit', 'gp-course.fit', 'gp-course.gpx', 'README.md', 'LICENSE',

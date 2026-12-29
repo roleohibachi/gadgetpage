@@ -14,6 +14,7 @@ export class Garmin {
     write;
     log;
     fail;
+    product = 0;
     highestFit = 0;
     lastUpload = new Map();
     listed = new Set();
@@ -136,9 +137,10 @@ export class Garmin {
     message(id, b) {
         if (id === INFO) {
             const version = short(b);
+            this.product = short(b, 2);
             this.maxPacket = Math.min(short(b, 10) || 375, 4096);
             this.log('Product ' +
-                short(b, 2) +
+                this.product +
                 ' · firmware ' +
                 (short(b, 8) / 100).toFixed(2) +
                 ' · GFDI packet limit ' +
@@ -316,13 +318,14 @@ export class Garmin {
     }
     async older(progress, start, mode = 4, action = 'older', checked = new Set()) {
         const recent = await this.list(() => { }, mode);
-        const all = action === 'all';
         if (start !== undefined)
             check(Number.isInteger(start) && start >= 0 && start <= 65535, 'Invalid index');
         const anchor = recent.reduce((min, item) => Math.min(min, item.index), 65536);
         // Include gaps between listed files and a few newer, unlisted imports.
         // An upload slot may be a high temporary index. Probe it separately.
-        const upper = Math.max(start ?? 0, this.highestFit ? Math.min(65535, this.highestFit + 4) : 0);
+        // Observed LCTNS.FIT on the 920XT. Verify its type like any other candidate.
+        const hint = mode === 8 && this.product === 1765 ? 10 : 0;
+        const upper = Math.max(hint, start ?? 0, this.highestFit ? Math.min(65535, this.highestFit + 4) : 0);
         const slot = this.lastUpload.get(mode);
         const available = (index) => !this.listed.has(index) && !checked.has(index);
         let remaining = slot && slot > upper && available(slot) ? 1 : 0;
@@ -331,18 +334,18 @@ export class Garmin {
                 remaining++;
         if (action === 'initial' && recent.length)
             return { recent, found: [], next: undefined, remaining };
+        const all = action === 'all' || (action === 'older' && remaining <= 100);
         let next = all ? upper : start ?? (anchor !== 65536 ? anchor - 1 : upper || undefined);
         const found = [];
         const limit = all ? remaining : 20;
         if (all)
             this.log('Scanning ' + limit + ' unchecked indices through #1');
         let count = 0;
-        let pending = all || start === undefined ? slot : undefined;
-        while (pending || next) {
-            const index = pending ?? next;
-            if (pending)
-                pending = undefined;
-            else
+        const priority = all || start === undefined ? [hint, slot].filter((n) => !!n) : [];
+        while (priority.length || next) {
+            const preferred = priority.shift();
+            const index = preferred ?? next;
+            if (preferred === undefined)
                 next = index - 1;
             if (!available(index))
                 continue;
@@ -370,6 +373,8 @@ export class Garmin {
             }
             progress(++count, limit);
             // Finish a group of five to include nearby matches without another tap.
+            if (!all && index === hint && found.length)
+                break;
             if (!all && (count === limit || (found.length && count % 5 === 0)))
                 break;
         }

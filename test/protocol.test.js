@@ -141,7 +141,7 @@ test('older reads only headers, skips sports and missing files, then downloads o
     found.map((x) => x.index),
     [41, 39],
   )
-  assert.equal(next, 36)
+  assert.equal(next, 0)
   assert.equal(found[0].date.toISOString(), '2021-09-08T01:46:40.000Z')
   assert.equal(log.filter((s) => s.includes('watch reported 128 B')).length, 3)
   const data = await session.download(41, () => {})
@@ -166,7 +166,7 @@ test('oversized payload aborts the scan', async () => {
     link.protocol.older(() => {}),
     /more than the requested header/,
   )
-  assert.equal(mock.commands.filter((id) => id === 5002).length, 2)
+  assert.equal(mock.commands.filter((id) => id === 5002).length, 6)
   link.close()
 })
 
@@ -337,14 +337,14 @@ test('empty modes scan around the last visible FIT index and continue backwards'
   const session = link.protocol
   const p = () => {}
   for (const mode of [5, 6, 8, 32]) {
-    const { recent, found, next } = await session.older(p, undefined, mode)
+    const { recent, found, next } = await session.older(p, undefined, mode, 'initial')
     assert.equal(recent.length, 0)
     assert.equal(next, 40)
     assert.deepEqual(found.map(item => item.kind), mode === 32 ? [15, 28] : [mode])
     const item = found[0]
     assert.deepEqual(await session.download(item.index, p, item.kind), fit(item.kind))
   }
-  const result = await session.older(p, 40, 32)
+  const result = await session.older(p, 40, 32, 'manual')
   assert.deepEqual(result.found.map(item => item.kind), [32])
   assert.equal((await session.older(p, 2, 8)).next, 0)
   link.close()
@@ -377,11 +377,11 @@ test('empty list skips empty groups, stops on matches and bounds unsuccessful se
   const empty = await session.older(p, undefined, 5, 'initial')
   assert.equal(empty.found[0].index, 44)
   assert.equal(checked, 5)
-  const gap = await session.older(p, 51, 5)
+  const gap = await session.older(p, 51, 5, 'manual')
   assert.equal(checked, 10)
   assert.equal(gap.found[0].index, 44)
   assert.equal(gap.next, 40)
-  const none = await session.older(p, gap.next, 5)
+  const none = await session.older(p, gap.next, 5, 'manual')
   assert.equal(checked, 20)
   assert.equal(none.next, 20)
   assert.equal(none.found.length, 0)
@@ -411,7 +411,7 @@ test('list all fills gaps above the cursor and visits each unlisted index once',
   await link.open(() => {})
   const checked = new Set()
   const session = link.protocol
-  const first = await session.older(() => {}, undefined, 8, 'older', checked)
+  const first = await session.older(() => {}, undefined, 8, 'initial', checked)
   assert.equal(first.remaining, 40)
   const all = await session.older(() => {}, 12, 8, 'all', checked)
   assert.equal(all.remaining, 0)
@@ -434,4 +434,46 @@ test('waypoint GPX exports one or all, escapes names and preserves small coordin
   assert.match(xml(points.slice(1)), /<name>Café<\/name>/)
   const decoded = readLocations(locations(points).data)
   assert.deepEqual(readLocations(locations([decoded[1]]).data), [decoded[1]])
+})
+
+test('more scans all 100 remaining indices but pages larger ranges', async () => {
+  mock = watch(true, 'hidden')
+  const link = new Link(() => {}, assert.fail)
+  await link.open(() => {})
+  const p = () => {}
+  const large = await link.protocol.older(p, 102, 6)
+  assert.equal(large.remaining, 81)
+  const small = await link.protocol.older(p, 101, 6)
+  assert.equal(small.remaining, 0)
+  assert.equal(small.next, 0)
+  assert.equal(small.found[0].index, 45)
+  link.close()
+})
+
+for (const fault of ['920', '920-other']) test('waypoint hint verifies file type on ' + fault, async () => {
+  mock = watch(true, fault)
+  const logs = []
+  const link = new Link(line => logs.push(line), assert.fail)
+  await link.open(() => {})
+  const result = await link.protocol.older(() => {}, undefined, 8, 'initial')
+  const probes = logs.filter(line => line.startsWith('Requesting header'))
+  assert.equal(probes[0], 'Requesting header #10')
+  if (fault === '920') assert.equal(probes.length, 1)
+  assert.equal(result.found[0].index, fault === '920' ? 10 : 45)
+  link.close()
+})
+
+import { FitZip } from '../js/zip.js'
+test('ZIP stores original bytes, standard CRC32 and a directory for every file', async () => {
+  const zip = new FitZip()
+  zip.add('a.fit', new TextEncoder().encode('123456789'), null)
+  zip.add('b.fit', fit(4), null)
+  const buf = Buffer.from(await zip.finish().arrayBuffer())
+  assert.equal(buf.readUInt32LE(14), 0xcbf43926)
+  assert.equal(buf.readUInt16LE(buf.length - 12), 2)
+  const directory = buf.readUInt32LE(buf.length - 6)
+  assert.equal(buf.readUInt32LE(directory), 0x02014b50)
+  const second = buf.readUInt32LE(directory + 51 + 42)
+  assert.equal(buf.readUInt32LE(second), 0x04034b50)
+  assert.deepEqual(Uint8Array.from(buf.subarray(second + 35, directory)), fit(4))
 })
