@@ -329,3 +329,37 @@ test('workout, course and waypoint downloads follow the selected mode', async ()
   }
   link.close()
 })
+
+test('empty modes scan around the last visible FIT index and continue backwards', async () => {
+  mock = watch(true, 'hidden')
+  const link = new Link(() => {}, assert.fail)
+  await link.open(() => {})
+  const session = link.protocol
+  const p = () => {}
+  for (const mode of [5, 6, 8, 32]) {
+    const { recent, found, next } = await session.older(p, undefined, mode)
+    assert.equal(recent.length, 0)
+    assert.equal(next, 40)
+    assert.deepEqual(found.map(item => item.kind), mode === 32 ? [15, 28] : [mode])
+    const item = found[0]
+    assert.deepEqual(await session.download(item.index, p, item.kind), fit(item.kind))
+  }
+  const result = await session.older(p, 40, 32)
+  assert.deepEqual(result.found.map(item => item.kind), [32])
+  assert.equal((await session.older(p, 2, 8)).next, 0)
+  link.close()
+})
+
+test('scan checks the acknowledged slot and retries short waypoint headers', async () => {
+  mock = watch(true, 'locations')
+  const link = new Link(() => {}, assert.fail)
+  await link.open(() => {})
+  const session = link.protocol
+  const p = () => {}
+  const {data} = locations([coordinates('40.064,-82.347','Test')])
+  await session.upload(data, p, 8)
+  const {found} = await session.older(p, undefined, 8)
+  assert.deepEqual(found.map(item => item.index), [22])
+  assert.deepEqual(await session.download(22, p, 8), data)
+  link.close()
+})

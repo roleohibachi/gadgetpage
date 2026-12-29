@@ -208,6 +208,8 @@ function offer(data, name) {
 button('previous').onclick = () => {
     if (!startIndex.reportValidity())
         return;
+    if (mode() !== 4)
+        return scan(startIndex.valueAsNumber);
     const start = startIndex.value ? startIndex.valueAsNumber : undefined;
     return transfer('Checking earlier indices', async (p) => {
         const result = await link.protocol.previous(p, start);
@@ -249,22 +251,27 @@ function show(items) {
             return 'FIT file verified. Use the save link if the download did not start.';
         });
         row.append(get);
-        entries.append(row);
+        row.dataset.time = String(item.date?.getTime() ?? 0);
+        const before = Array.from(entries.children).find(other => Number(other.getAttribute('data-time')) < Number(row.dataset.time));
+        entries.insertBefore(row, before ?? null);
     }
 }
-button('older').onclick = () => transfer('Checking up to five earlier files', async (p) => {
-    const { recent, found, next } = await link.protocol.older(p, cursor);
-    cursor = next;
-    show(recent);
-    show(found);
-    if (next === undefined)
-        return 'No listed activity to start from. Choose a starting index in diagnostics.';
-    return (found.length +
-        ' older activities added. ' +
-        (next
-            ? 'Tap List older for the next five indices.'
-            : 'Reached the first index.'));
-});
+button('older').onclick = () => scan(cursor);
+function scan(start) {
+    return transfer('Checking up to five earlier files', async (p) => {
+        const { recent, found, next } = await link.protocol.older(p, start, mode());
+        cursor = next;
+        show(recent);
+        show(found);
+        if (next === undefined)
+            return 'No FIT index to start from. Choose a starting index in Diagnostics.';
+        return (found.length +
+            (found.length === 1 ? ' matching file found. ' : ' matching files found. ') +
+            (next
+                ? 'Tap List older for the next five indices.'
+                : 'Reached the first index.'));
+    });
+}
 list.onclick = () => transfer('Listing ' + titles[mode()], async (p) => {
     cursor = undefined;
     entries.replaceChildren();
@@ -286,7 +293,11 @@ function updateKind() {
     save.hidden = true;
     const type = mode();
     el('send').hidden = type === 4 || type === 32;
-    button('older').hidden = el('earlier').hidden = type !== 4;
+    startIndex.value = '';
+    startIndex.required = type !== 4;
+    startIndex.placeholder = type === 4 ? 'Auto' : 'Index';
+    startIndex.max = type === 4 ? '65534' : '65535';
+    button('previous').textContent = type === 4 ? 'Try earlier indices' : 'Scan from index';
     list.textContent = 'List ' + titles[type];
     el('download-help').textContent = type === 4
         ? 'Save original FIT files from your watch.'
@@ -369,6 +380,7 @@ upload.onclick = () => {
         uploadInProgress = true;
         await link.protocol.upload(data, p, type);
         uploadInProgress = false;
+        cursor = undefined;
         clearSelection();
         if (type === 8)
             return 'Watch acknowledged the file. Check Saved Locations.';

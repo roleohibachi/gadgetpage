@@ -74,6 +74,9 @@ export class Decoder {
         }
     }
 }
+function matches(kind, mode) {
+    return mode === 32 ? [15, 28, 32].includes(kind) : kind === mode;
+}
 export function directoryFiles(directory, mode = 4) {
     check(directory.length % 16 === 0, 'Incomplete Garmin directory');
     const entries = [];
@@ -81,10 +84,10 @@ export function directoryFiles(directory, mode = 4) {
         const index = short(directory, i);
         const kind = directory[i + 3];
         if (index && directory[i + 2] === 128 &&
-            (mode === 32 ? [15, 28, 32].includes(kind) : kind === mode)) {
+            matches(kind, mode)) {
             const time = int(directory, i + 12);
             entries.push({
-                index, kind: kind,
+                index, kind,
                 size: int(directory, i + 8),
                 date: time ? new Date((time + 631065600) * 1000) : null,
             });
@@ -104,17 +107,17 @@ export function validateFit(b, kind) {
     check(crc(b) === 0 || (h === 14 && !short(b, 12) && crc(b.subarray(h)) === 0), 'FIT CRC failed');
     readIdentity(b.subarray(0, -2), kind);
 }
-export function activityHeader(b) {
+export function fileHeader(b, mode) {
     const h = b[0];
     check((h === 12 || h === 14) && b.length >= h && int(b, 8) === 0x5449462e, 'Invalid FIT header');
     if (h === 14 && short(b, 12))
         check(crc(b.subarray(0, h)) === 0, 'FIT header CRC failed');
     const size = h + int(b, 4) + 2;
-    check(size >= b.length, 'Inconsistent FIT length');
-    const date = readIdentity(b.subarray(0, size - 2), 4);
-    return { size, date };
+    check(size >= b.length || mode === 32, 'Inconsistent FIT length');
+    const { kind, date } = readIdentity(b.subarray(0, size - 2), mode, true);
+    return { size, date, kind };
 }
-function readIdentity(b, kind) {
+function readIdentity(b, kind, scanning = false) {
     const h = b[0];
     let i = h;
     const defs = new Map();
@@ -142,18 +145,20 @@ function readIdentity(b, kind) {
         }
         else {
             const d = defs.get(local);
+            const actual = d && b[i + d.offset];
             check(d &&
                 d.global === 0 &&
                 d.offset >= 0 &&
                 i + d.length <= b.length &&
-                b[i + d.offset] === kind, kind === 6 ? 'Expected a FIT course' :
+                actual !== undefined && (scanning && kind === 32 ? matches(actual, 32) : actual === kind), kind === 6 ? 'Expected a FIT course' :
                 kind === 5 ? 'Expected a FIT workout' :
                     kind === 8 ? 'Expected a FIT locations file' :
                         kind === 4 ? 'Expected a FIT activity' : 'Expected a FIT monitoring file');
             const stamp = d.time < 0 ? 0 : view(b).getUint32(i + d.time, d.little);
-            return stamp && stamp !== 0xffffffff
+            const date = stamp && stamp !== 0xffffffff
                 ? new Date((stamp + 631065600) * 1000)
                 : null;
+            return { date, kind: actual };
         }
     }
     throw new Error('Missing FIT file ID');

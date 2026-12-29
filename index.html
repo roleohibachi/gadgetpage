@@ -71,8 +71,8 @@
         <h2>Download from watch</h2>
         <p id="download-help">Save original FIT files from your watch.</p>
         <button id="list" disabled>List activities</button>
-        <button id="older" disabled>List older</button>
         <div id="entries"></div>
+        <button id="older" disabled>List older</button>
         <a id="save" hidden>Save FIT file</a>
       </section>
       <section id="send" hidden>
@@ -85,7 +85,7 @@
         <label>Choose file<input type="file" accept=".fit" id="file" aria-describedby="format filename" /></label>
         <div id="manual" hidden>
           <label class="what" for="coords">Latitude, longitude</label>
-          <input id="coords" type="text" placeholder="39.1031, -84.5120" autocomplete="off">
+          <input id="coords" type="text" placeholder="40.064,-82.347" autocomplete="off">
           <label class="what" for="point-name">Name (optional)</label>
           <input id="point-name" type="text" placeholder="Point 1" autocomplete="off">
         </div>
@@ -106,7 +106,7 @@
       </div>
       <div class="earlier" id="earlier">
         <label for="start-index" class="what">Start at index</label>
-        <input id="start-index" type="number" inputmode="numeric" min="1" max="65534" placeholder="Auto">
+        <input id="start-index" type="number" inputmode="numeric" min="1" max="65535" placeholder="Auto">
         <button id="previous" disabled>Try earlier indices</button>
       </div>
       <pre id="log"></pre>

@@ -84,6 +84,17 @@ export function watch(multi = false, fault = '') {
         short(b) === 42 || (fault === 'history' && short(b) === 40)
           ? activity
           : directory
+      if (fault === 'hidden' && short(b)) {
+        const kinds = { 46: 8, 45: 6, 44: 5, 43: 15, 41: 28, 40: 32 }
+        if (!kinds[short(b)]) return reply(1, u32(0))
+        file = fit(kinds[short(b)])
+      }
+      if (fault === 'locations' && short(b)) {
+        if (short(b) !== 22) return reply(1, u32(0))
+        file = Uint8Array.from(uploaded)
+        if (int(b, 9) > file.length) return reply(6, u32(0))
+        if (int(b, 9)) file = file.slice(0, int(b, 9))
+      }
       if (fault === 'files' && short(b) > 100) file = fit(short(b) - 100)
       if (fault === 'monitor' && short(b) > 100) {
         const stream = fit(short(b) - 100)

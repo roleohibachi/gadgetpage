@@ -1,17 +1,21 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Protocol adapted from Gadgetbridge GarminSupport, CommunicatorV1/V2,
 // FileTransferHandler and messages. See README.md for attribution.
-import { bytes, check, crc, Decoder, frame, int, short, u16, u32, validateFit, directoryFiles, activityHeader, } from './wire.js';
+import { bytes, check, crc, Decoder, frame, int, short, u16, u32, validateFit, directoryFiles, fileHeader, } from './wire.js';
 const STATUS = 5000, GET = 5002, PUT = 5003, DATA = 5004, CREATE = 5005, INFO = 5024, EVENT = 5030, TYPES = 5031, CONFIG = 5050, AUTH = 5101;
 const string = (s) => bytes(s.length, new TextEncoder().encode(s));
 const control = (command, service) => bytes(0, command, u32(2), u32(0), u16(service), 0);
 class MissingIndex extends Error {
+}
+class RangeTooLong extends MissingIndex {
 }
 export class Garmin {
     multi;
     write;
     log;
     fail;
+    highestFit = 0;
+    lastUpload = new Map();
     listed = new Set();
     decoder = new Decoder();
     channel = 0;
@@ -221,8 +225,8 @@ export class Garmin {
         if (id === GET &&
             response[2] === 0 &&
             response[3] === 6 &&
-            int(body, 9) === 128)
-            throw new MissingIndex('128-byte range exceeds file');
+            int(body, 9) > 0)
+            throw new RangeTooLong('Requested range exceeds file');
         if (id === GET && response[2] === 0 && [1, 2].includes(response[3])) {
             throw new MissingIndex(response[3] === 1 ? 'index not found' : 'not readable');
         }
@@ -298,41 +302,63 @@ export class Garmin {
             throw this.stopped;
         return data;
     }
-    async older(progress, start) {
-        const recent = await this.list(() => { });
+    async header(index) {
+        // A one-point locations file can be shorter than the usual 128-byte probe.
+        for (const limit of [128, 64, 32]) {
+            try {
+                return await this.get(index, () => { }, limit);
+            }
+            catch (e) {
+                if (!(e instanceof RangeTooLong) || limit === 32)
+                    throw e;
+            }
+        }
+    }
+    async older(progress, start, mode = 4) {
+        const recent = await this.list(() => { }, mode);
         const anchor = recent.reduce((min, item) => Math.min(min, item.index), 65536);
-        if (start === undefined && anchor === 65536)
-            return { recent, found: [], next: undefined };
-        const first = start ?? anchor - 1;
-        check(Number.isInteger(first) && first >= 0 && first <= 65534, 'Invalid index');
-        const count = Math.min(5, first), found = [];
-        for (let i = 0; i < count; i++) {
-            const index = first - i;
-            if (!this.listed.has(index)) {
-                this.log('Requesting header #' + index);
-                let data;
+        // Index zero is the directory. When this type is absent, also look just
+        // above the last visible FIT index for recently imported, unlisted files.
+        const first = start ?? (anchor !== 65536 ? anchor - 1 :
+            this.highestFit ? Math.min(65535, this.highestFit + 4) : undefined);
+        const indices = new Set();
+        const slot = this.lastUpload.get(mode);
+        if (start === undefined && slot && !this.listed.has(slot))
+            indices.add(slot);
+        if (first !== undefined)
+            check(Number.isInteger(first) && first >= 0 && first <= 65535, 'Invalid index');
+        let next = first;
+        while (next && indices.size < 5) {
+            if (!this.listed.has(next))
+                indices.add(next);
+            next--;
+        }
+        const found = [];
+        let count = 0;
+        for (const index of indices) {
+            this.log('Requesting header #' + index);
+            let data;
+            try {
+                data = await this.header(index);
+            }
+            catch (e) {
+                if (!(e instanceof MissingIndex))
+                    throw e;
+                this.log('Index ' + index + ' ' + e.message);
+            }
+            if (data) {
                 try {
-                    data = await this.get(index, () => { }, 128);
+                    const header = fileHeader(data, mode);
+                    found.push({ index, ...header });
+                    this.log('FIT type ' + header.kind + ' #' + index + ' declared size ' + header.size);
                 }
                 catch (e) {
-                    if (!(e instanceof MissingIndex))
-                        throw e;
-                    this.log('Index ' + index + ' ' + e.message);
-                }
-                if (data) {
-                    try {
-                        const header = activityHeader(data);
-                        found.push({ index, ...header });
-                        this.log('Activity #' + index + ' declared size ' + header.size);
-                    }
-                    catch (e) {
-                        this.log('Skipped #' + index + ' ' + e.message);
-                    }
+                    this.log('Skipped #' + index + ' ' + e.message);
                 }
             }
-            progress(i + 1, count);
+            progress(++count, indices.size);
         }
-        return { recent, found, next: first - count };
+        return { recent, found, next };
     }
     async previous(progress, start) {
         const items = await this.list(progress);
@@ -386,8 +412,14 @@ export class Garmin {
             (Array.from(counts, ([type, count]) => type + '×' + count).join(', ') ||
                 'none'));
         this.listed.clear();
-        for (let i = 0; i < directory.length; i += 16)
-            this.listed.add(short(directory, i));
+        this.highestFit = 0;
+        for (let i = 0; i < directory.length; i += 16) {
+            const index = short(directory, i);
+            this.listed.add(index);
+            if (directory[i + 2] === 128)
+                this.highestFit = Math.max(this.highestFit, index);
+        }
+        this.log('Highest listed FIT index: ' + this.highestFit);
         return directoryFiles(directory, mode);
     }
     async download(index, progress, kind = 4) {
@@ -429,6 +461,7 @@ export class Garmin {
         }
         this.send(EVENT, bytes(0, 0));
         await this.writes;
+        this.lastUpload.set(kind, short(created));
         if (this.stopped)
             throw this.stopped;
     }
