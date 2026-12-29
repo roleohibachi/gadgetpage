@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="GadgetPage" xmlns="http://www.topografix.com/GPX/1/1">
+  <trk>
+    <name>GPX Test 1km</name>
+    <trkseg>
+      <trkpt lat="0" lon="0"/>
+      <trkpt lat="0" lon="0.00089932"/>
+      <trkpt lat="0" lon="0.00179864"/>
+      <trkpt lat="0" lon="0.00269796"/>
+      <trkpt lat="0" lon="0.00359728"/>
+      <trkpt lat="0" lon="0.00449660"/>
+      <trkpt lat="0" lon="0.00359728"/>
+      <trkpt lat="0" lon="0.00269796"/>
+      <trkpt lat="0" lon="0.00179864"/>
+      <trkpt lat="0" lon="0.00089932"/>
+      <trkpt lat="0" lon="0"/>
+    </trkseg>
+  </trk>
+</gpx>

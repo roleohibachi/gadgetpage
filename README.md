@@ -4,7 +4,7 @@ Experimental, foreground-only Garmin transfers over Web Bluetooth. Target device
 
 ## Run the page
 
-Serve this directory over HTTPS, including the TypeScript source and license. The browser-ready JavaScript is included. Open [GadgetPage](https://roleohibachi.github.io/gadgetpage/) once while online and wait for **Available offline**. Bookmark the page or add it to your home screen. The service worker caches the page, scripts, styles, help, license and test workout. Clearing site data or browser storage eviction requires another online visit. Close all GadgetPage tabs and reopen to activate a waiting update. Opening index.html directly from disk is unreliable because it uses JavaScript modules.
+Serve this directory over HTTPS, including the TypeScript source, vendor directory and license. The browser-ready JavaScript is included. Open [GadgetPage](https://roleohibachi.github.io/gadgetpage/) once while online and wait for **Available offline**. Bookmark the page or add it to your home screen. The service worker caches the page, scripts, styles, help, license and test workout. Clearing site data or browser storage eviction requires another online visit. Close all GadgetPage tabs and reopen to activate a waiting update. Opening index.html directly from disk is unreliable because it uses JavaScript modules.
 
 For local testing with an Android phone connected by USB and authorized for ADB, run these commands from the project directory.
 
@@ -27,7 +27,7 @@ Multi-Link registration returned status 2 before OS pairing and status 0 after b
 ## First hardware checks
 
 1. Begin with the 920XT. Record its firmware, Android version and Chrome version. Disconnect competing companion apps temporarily. Keep existing bonds intact. Put the watch in phone pairing mode if it is not visible.
-2. Tap **Connect watch**, select only the intended Garmin and handle any Android pairing prompt. The chooser allows all nearby devices because older watches may omit service advertisements. Access is requested only for the three Garmin transfer services. Service, characteristic and descriptor discovery appears under **Connection diagnostics**.
+2. Tap **Connect watch**, select only the intended Garmin and handle any Android pairing prompt. The chooser allows all nearby devices because older watches may omit service advertisements. Access is requested only for the three Garmin transfer services. Service, characteristic and descriptor discovery appears under **Diagnostics**.
 3. Wait for Connected. Tap **List activities** and download a small, known activity. Verify the saved file in an independent FIT reader and check that the activity remains on the watch. If the browser suppresses automatic saving, tap the save link.
 4. Disconnect, reconnect, repeat, then interrupt a download with **Cancel & disconnect**. Reconnect and retry from the beginning. Compare behavior with a companion app active. Export the log after each test. Record the elapsed time, bytes and rate. Notification lengths are observations, not measurements of negotiated MTU.
 5. Only after read tests succeed, choose a known compatible, disposable structured workout FIT file. **Send to watch** writes a new file. Verify the name and steps and start the workout on the watch. Acknowledgement alone does not establish that the workout is usable. Interrupted uploads can leave a partial or duplicate file. Inspect the watch before retrying.
@@ -40,8 +40,7 @@ Keep the tab visible and the screen awake. Cancel or disconnect ends the app ses
 - src/ble.ts discovers characteristics within each service. It prefers plain Multi-Link, then GFDI V1 and V0. It also handles single-characteristic Multi-Link watches.
 - src/garmin.ts runs one operation at a time, handling device information, capability negotiation, supported file types and the legacy directory transfer protocol. Writes are serialized, with 19 bytes of framed data plus a one-byte channel for Multi-Link. There is no MTU probing or automatic replay. A stalled write times out after 12 seconds and a missing protocol response after 20 seconds.
 - src/wire.ts implements COBS, packet and running CRCs, directory parsing and FIT checks. File checks cover header, size, CRC and file_id type, not every record or sport-specific constraint. Limits are 64 MiB per download and 8 MiB per workout or course.
-- GadgetPage sends pair, sync and setup completion events after the first handshake for each watch in this browser. The page stores up to three recent watch names and browser-issued IDs in local storage. Reconnect uses an existing browser grant when available and otherwise opens the chooser. Forget clears the local entry and makes the next connection repeat setup. Clearing site data, changing origins or dropping off the list also repeats setup. If storage is blocked, the list lasts for the current tab session. Browser permissions and system bonds are managed separately. Use **Connect with older Bluetooth service** in diagnostics to force the legacy transport. No file deletion, archive flags, watch settings or time updates are sent. Initial vendor onboarding may still be needed. The browser and OS manage Bluetooth bonding.
-- Connection diagnostics → Check newer file protocol requests the first File Access page without excluding synced files. It reports counts only and leaves archive flags alone. A timeout closes the connection.
+- GadgetPage sends pair, sync and setup completion events after the first handshake for each watch in this browser. The page stores up to three recent watch names and browser-issued IDs in local storage. Reconnect uses an existing browser grant when available and otherwise opens the chooser. Forget clears the local entry and makes the next connection repeat setup. Clearing site data, changing origins or dropping off the list also repeats setup. If storage is blocked, the list lasts for the current tab session. Browser permissions and system bonds are managed separately. No file deletion, archive flags, watch settings or time updates are sent. Initial vendor onboarding may still be needed. The browser and OS manage Bluetooth bonding.
 - Reliable Multi-Link, full protobuf file sync, calendar scheduling, chained FIT files, ANT+, USB watch transfer and background sync are outside this prototype. A watch requiring newer sync may report an empty or incomplete directory. Stock iOS Safari lacks Web Bluetooth.
 
 **List older** checks five preceding indices per tap, requesting the first 128 bytes of each unlisted file. The date comes from FIT file creation time. Download fetches and checks the full file. The watch may report the full size before sending a partial response. If the data exceeds the requested range, the scan stops and disconnects. Reconnect and use the full-file option under diagnostics.
@@ -51,6 +50,14 @@ Keep the tab visible and the screen awake. Cancel or disconnect ends the app ses
 ## Development
 
 Use Node 18 or later. Run npm install and npm test to rebuild js/ and run the in-memory peripheral tests. Run npm run build after editing any cached asset and commit js/ and sw.js. The build hashes the files to version the offline cache. The simulated GATT server in test/watch.js exercises both transports, but shares framing code with the client. Only hardware tests can confirm interoperability.
+
+## Diagnostics
+
+Open **Diagnostics** and choose **Save a test file** to download a workout, GPX course or FIT course. The selection resets after each download. **Export log** saves the current log locally.
+
+## GPX conversion
+
+The offline FIT encoder in vendor/fit-route/ comes from [FIT Route](https://github.com/tbsmark86/fit-route/tree/9249e991a264b436703c951233713316a1f9a575/public/js/fit), copyright 2019 Nick Holloway. Keep its [MIT notice](vendor/fit-route/LICENCE) with the four JavaScript files. GadgetPage supplies its own GPX reader and course assembly in src/course.ts.
 
 ## License and source
 
@@ -75,9 +82,9 @@ This software is provided without warranty. See LICENSE for the full terms.
 
 ## Sending files
 
-Under **Send to watch**, choose **Workout plan** for a structured FIT workout (file ID type 5) or **Course** for a FIT route (type 6). Export the course in FIT format from your route planner. GPX and TCX need conversion first. Changing the selection clears the chosen file. The page checks the FIT file ID, size and CRC before requesting a slot.
+Under **Send to watch**, choose **Workout plan** for a structured FIT workout (file ID type 5) or **Course** for a FIT route (type 6). You can also choose a GPX track or route under **Course**. The browser converts it to FIT locally and displays the name, distance and point count. Choose one continuous track or route. When the file has both, the track supplies the geometry. Conversion includes elevation when available and uses estimated timing at 3 m/s with a minimum of one second per point. It skips waypoints, turn directions and pacing. TCX needs conversion first. Changing the selection clears the chosen file. The page checks the FIT file ID, size and CRC before requesting a slot.
 
-For a first course test, save the included gp-course.fit, select **Course**, choose the saved file and send it. Look for **GP Test 1km** in the Courses menu and verify its distance. This synthetic out-and-back track at the equator is for testing the transfer only. It was generated and decoded using Garmin's FIT SDK. Course uploads await a hardware test.
+For a first course test, save the included gp-course.fit, select **Course**, choose the saved file and send it. Look for **GP Test 1km** in the Courses menu and verify its distance. This synthetic out-and-back track at the equator is for testing the transfer only. It was generated and decoded using Garmin's FIT SDK. Course upload succeeded on the 920XT with all 381 bytes acknowledged. Under **Diagnostics → Save a test file**, select **GPX course** to try a similar route named GPX Test 1km.
 
 ## Workout transfer test
 

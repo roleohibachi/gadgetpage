@@ -2,8 +2,6 @@
 // Protocol adapted from Gadgetbridge GarminSupport, CommunicatorV1/V2,
 // FileTransferHandler and messages. See README.md for attribution.
 import { bytes, check, crc, Decoder, frame, int, short, u16, u32, validateFit, activities, activityHeader, } from './wire.js';
-import { listRequest, describeList } from './history.js';
-const PROTO = 5043, REPLY = 5044;
 const STATUS = 5000, GET = 5002, PUT = 5003, DATA = 5004, CREATE = 5005, INFO = 5024, EVENT = 5030, TYPES = 5031, CONFIG = 5050, AUTH = 5101;
 const string = (s) => bytes(s.length, new TextEncoder().encode(s));
 const control = (command, service) => bytes(0, command, u32(2), u32(0), u16(service), 0);
@@ -15,8 +13,6 @@ export class Garmin {
     log;
     fail;
     listed = new Set();
-    sequence = 0;
-    probe;
     decoder = new Decoder();
     channel = 0;
     maxPacket = 375;
@@ -130,46 +126,11 @@ export class Garmin {
             this.ack(id, bytes(0, b));
             this.log('Answered authentication negotiation');
         }
-        else if (id === REPLY && this.probe && short(b) === this.probe.id) {
-            const probe = this.probe, offset = int(b, 2), total = int(b, 6), size = int(b, 10);
-            check(total <= 1048576 &&
-                size === b.length - 14 &&
-                offset === probe.received &&
-                offset + size <= total, 'Invalid File Access response');
-            probe.data ??= new Uint8Array(total);
-            check(probe.data.length === total, 'File Access size changed');
-            probe.data.set(b.subarray(14), offset);
-            probe.received += size;
-            this.ack(REPLY, size === total ? undefined : bytes(u16(probe.id), u32(offset), 0, 0));
-            if (probe.received === total)
-                probe.result = describeList(probe.data);
-        }
         else if (id === STATUS || id === DATA) {
             if (id === STATUS) {
                 const original = short(b);
                 if (original !== DATA)
                     this.log('Status ' + original + ' → ' + b[2]);
-                if (original === PROTO && this.probe) {
-                    if (b.length >= 5 && short(b, 3) !== this.probe.id)
-                        return;
-                    const error = b[10] ?? 0;
-                    if (b[2] === 2 && error === 201) {
-                        this.probe.result =
-                            'Watch does not recognize the newer File Access request (status 2, error 201). Use List activities for the legacy directory.';
-                        this.wake?.();
-                        return;
-                    }
-                    if (b[2] || b[9] || error) {
-                        this.probe.result =
-                            'File Access request declined (status ' +
-                                b[2] +
-                                ', error ' +
-                                error +
-                                ').';
-                        this.wake?.();
-                    }
-                    return;
-                }
                 if (original === CONFIG)
                     check(b[2] === 0, 'Host configuration rejected');
                 if (![TYPES, 5007, CREATE, GET, PUT, DATA].includes(original))
@@ -374,24 +335,6 @@ export class Garmin {
             }
             this.log('Verified FIT activity at index ' + index);
             return { index, data };
-        }
-    }
-    async history() {
-        const id = ++this.sequence;
-        this.probe = { id, received: 0 };
-        const n = listRequest.length;
-        this.log('File Access list without synced-file exclusion');
-        try {
-            this.send(PROTO, bytes(u16(id), u32(0), u32(n), u32(n), listRequest));
-            await this.wait(() => !!this.probe?.result, 'File Access reply');
-            await this.writes;
-            if (this.stopped)
-                throw this.stopped;
-            this.log(this.probe.result);
-            return this.probe.result;
-        }
-        finally {
-            this.probe = undefined;
         }
     }
     async list(progress) {

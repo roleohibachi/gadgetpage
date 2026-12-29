@@ -114,78 +114,6 @@ for (const fault of ['full', 'wrong-offset'])
     link.close()
   })
 
-for (const rejected of [false, true])
-  test('history query ' + (rejected ? 'unsupported' : 'chunked'), async () => {
-    const decoder = new Decoder()
-    const sent = []
-    const g = new Garmin(
-      false,
-      async (packet) =>
-        decoder.push(packet, (id, body) => {
-          sent.push(id)
-          if (id !== 5043) return
-          assert.deepEqual(
-            [...body.slice(14)],
-            [218, 2, 6, 74, 4, 24, 64, 56, 0],
-          )
-          if (rejected) {
-            g.receive(frame(5000, bytes(179, 19, 0)))
-            g.receive(
-              frame(
-                5000,
-                bytes(179, 19, 2, body.slice(0, 2), 0, 0, 0, 0, 1, 201),
-              ),
-            )
-            return
-          }
-          const data = bytes(
-            218,
-            2,
-            18,
-            82,
-            16,
-            34,
-            14,
-            18,
-            12,
-            18,
-            10,
-            new TextEncoder().encode('FIT_TYPE_4'),
-          )
-          for (const offset of [0, 10]) {
-            const part = offset ? data.slice(10) : data.slice(0, 10)
-            g.receive(
-              frame(
-                5044,
-                bytes(
-                  body.slice(0, 2),
-                  offset,
-                  0,
-                  0,
-                  0,
-                  data.length,
-                  0,
-                  0,
-                  0,
-                  part.length,
-                  0,
-                  0,
-                  0,
-                  part,
-                ),
-              ),
-            )
-          }
-        }),
-      () => {},
-      assert.fail,
-    )
-    assert.match(
-      await g.history(),
-      rejected ? /does not recognize.*201/ : /1 identified activities/,
-    )
-    assert.deepEqual(sent, rejected ? [5043] : [5043, 5000, 5000])
-  })
 test('direct read skips a missing index and saves only a verified FIT activity', async () => {
   mock = watch(true, 'history')
   const link = new Link(() => {}, assert.fail)
@@ -253,21 +181,6 @@ test('Garmin SDK workout with uint8 file type transfers intact', async () => {
   link.close()
 })
 
-test('legacy selection skips Multi-Link on a dual-service watch', async () => {
-  mock = watch(false)
-  const multi = watch(true)
-  const legacyServices = mock.device.gatt.getPrimaryServices
-  mock.device.gatt.getPrimaryServices = async () => [
-    ...(await multi.device.gatt.getPrimaryServices()),
-    ...(await legacyServices()),
-  ]
-  const link = new Link(() => {}, assert.fail)
-  assert.equal(await link.open(() => {}, true), 'GFDI V1')
-  assert.equal(multi.lengths.length, 0)
-  assert.equal((await link.protocol.list(() => {}))[0].index, 42)
-  link.close()
-})
-
 test('first successful session finishes setup once per watch until forgotten', async () => {
   const {forgetWatch, recentWatches} = await import('../js/ble.js')
   const saved = new Map()
@@ -326,4 +239,14 @@ test('a workout slot in response to a course request stops the upload', async ()
   await assert.rejects(link.protocol.upload(fit(6), () => {}, 6), /course slot/)
   assert.equal(mock.commands.includes(5003), false)
   link.close()
+})
+
+test('GPX geometry encodes a validated FIT course with a UTF-8 name and metric length', async () => {
+  const { encodeCourse } = await import('../js/course.js')
+  const points = [{lat: 0, lon: 179.999, elevation: 0}, {lat: 0, lon: -179.999}]
+  const result = await encodeCourse(points, 'Race 🏁 course test')
+  assert.equal(result.name, 'Race 🏁 cours')
+  assert.ok(Math.abs(result.meters - 222.39) < 0.1)
+  validateFit(result.data, 6)
+  await assert.rejects(encodeCourse([points[0],points[0]], 'Empty'), /length/)
 })

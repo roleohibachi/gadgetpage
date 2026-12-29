@@ -207,7 +207,11 @@ footer {
 #recent div { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-top:8px }
 #recent button { overflow-wrap:anywhere; max-width:100% }
 #recent .forget { background:transparent; color:white; text-decoration:underline }
-#legacy { margin-bottom:8px }
+.tools { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-top:14px }
+.tools button, .earlier button { font-size:14px; padding:10px 12px }
+.earlier .what { margin:0; font-size:14px }
+#sample { padding:8px; max-width:100%; font:inherit; color:inherit; background:white; border:1px solid #829894; border-radius:8px }
+#log:empty { display:none }
 
 .what {
   display: block;

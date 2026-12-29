@@ -3,8 +3,10 @@ import { createHash } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
 
 const files = [
+  'js/course.js', 'vendor/fit-route/encoder.js', 'vendor/fit-route/types.js',
+  'vendor/fit-route/mesg.js', 'vendor/fit-route/crc.js', 'vendor/fit-route/LICENCE',
   'index.html', 'style.css', 'js/app.js', 'js/ble.js', 'js/garmin.js',
-  'js/history.js', 'js/wire.js', 'gp-test.fit', 'gp-course.fit', 'README.md', 'LICENSE',
+  'js/wire.js', 'gp-test.fit', 'gp-course.fit', 'gp-course.gpx', 'README.md', 'LICENSE',
 ]
 const worker = readFileSync('src/service-worker.js', 'utf8')
 const hash = createHash('sha256').update(worker)

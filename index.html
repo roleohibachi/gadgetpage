@@ -73,10 +73,8 @@
           <option value="6">Course</option>
         </select>
         <p id="format">
-          <span id="workout-help">Choose a structured FIT workout (.fit).
-            <a href="gp-test.fit" download>Save a one-minute test workout</a>.</span>
-          <span id="course-help" hidden>Choose a FIT course (.fit). Export GPX routes as FIT courses first.
-            <a href="gp-course.fit" download>Save a 1 km test course</a>.</span>
+          <span id="workout-help">Choose a structured FIT workout (.fit).</span>
+          <span id="course-help" hidden>Choose a FIT course or a GPX track or route. GPX converts locally without turn cues.</span>
         </p>
         <label>Choose file<input type="file" accept=".fit" id="file" aria-describedby="format filename" /></label>
         <p id="filename" role="status">No file selected</p>
@@ -84,19 +82,21 @@
       </section>
     </div>
     <details>
-      <summary>Connection diagnostics</summary>
-      <p>
-        Service IDs, firmware, packet sizes and transfer rates. Review before
-        sharing.
-      </p>
-        <div class="earlier">
-          <span id="start-label">Start at index</span>
-          <input id="start-index" type="number" inputmode="numeric" min="1" max="65534" placeholder="Auto" aria-labelledby="start-label">
-          <button id="previous" disabled>Try earlier indices</button>
-        </div>
-      <button id="legacy">Connect with older Bluetooth service</button>
-      <button id="history" disabled>Check newer file protocol</button>
-      <button id="export">Export log</button>
+      <summary>Diagnostics</summary>
+      <div class="tools">
+        <select id="sample" aria-label="Save a test file">
+          <option value="">Save a test file</option>
+          <option value="gp-test.fit">Workout</option>
+          <option value="gp-course.gpx">GPX course</option>
+          <option value="gp-course.fit">FIT course</option>
+        </select>
+        <button id="export">Export log</button>
+      </div>
+      <div class="earlier">
+        <label for="start-index" class="what">Start at index</label>
+        <input id="start-index" type="number" inputmode="numeric" min="1" max="65534" placeholder="Auto">
+        <button id="previous" disabled>Try earlier indices</button>
+      </div>
       <pre id="log"></pre>
     </details>
     <footer>

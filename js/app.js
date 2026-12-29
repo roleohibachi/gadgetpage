@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { bluetooth, Link, recentWatches, forgetWatch } from './ble.js';
+import { convertGpx } from './course.js';
 import { validateFit } from './wire.js';
 const el = (id) => document.getElementById(id);
 const button = (id) => el(id);
@@ -20,7 +21,6 @@ function log(message) {
     el('log').scrollTop = el('log').scrollHeight;
 }
 function render() {
-    button('legacy').disabled = !!link || !bluetooth;
     recent.hidden = !!link || !recent.childElementCount;
     connect.hidden = !!link;
     connect.disabled = !bluetooth;
@@ -30,7 +30,6 @@ function render() {
     startIndex.disabled = busy;
     button('older').disabled = list.disabled || cursor === 0;
     button('previous').disabled = list.disabled;
-    button('history').disabled = list.disabled;
     upload.disabled = list.disabled || !selected;
     kind.disabled = busy;
     file.disabled = busy;
@@ -71,7 +70,7 @@ async function displayRecent() {
         const reconnect = document.createElement('button');
         reconnect.textContent = 'Reconnect ' + item.name;
         reconnect.disabled = !bluetooth;
-        reconnect.onclick = () => openWatch(false, device);
+        reconnect.onclick = () => openWatch(device);
         const forget = document.createElement('button');
         forget.className = 'forget';
         forget.textContent = 'Forget';
@@ -87,8 +86,7 @@ async function displayRecent() {
     render();
 }
 connect.onclick = () => openWatch();
-button('legacy').onclick = () => openWatch(true);
-async function openWatch(legacy = false, device) {
+async function openWatch(device) {
     if (link)
         return;
     const current = new Link(log, (e) => failed(current, e));
@@ -104,7 +102,7 @@ async function openWatch(legacy = false, device) {
             status.textContent =
                 'Discovering services and waiting for the Garmin handshake…';
             timer = window.setTimeout(() => failed(current, new Error('Connection timeout.')), 60000);
-        }, legacy, device);
+        }, device);
         if (link !== current)
             return;
         void displayRecent();
@@ -196,7 +194,6 @@ button('previous').onclick = () => {
             ' bytes). Check the recording date in a FIT reader.');
     });
 };
-button('history').onclick = () => transfer('Checking older activities', async () => link.protocol.history());
 function show(items) {
     for (const item of items) {
         if (entries.querySelector('[data-index="' + item.index + '"]'))
@@ -252,6 +249,7 @@ function clearSelection() {
     render();
 }
 function updateKind() {
+    file.accept = kind.value === '6' ? '.fit,.gpx' : '.fit';
     el('course-help').hidden = kind.value !== '6';
     el('workout-help').hidden = kind.value !== '5';
     clearSelection();
@@ -267,16 +265,27 @@ file.onchange = async () => {
     if (!chosen)
         return;
     try {
-        if (/\.gpx$/i.test(chosen.name))
-            throw new Error('Export the route as a FIT course (.fit) before sending.');
         if (chosen.size > 8 * 1024 * 1024)
             throw new Error('File exceeds 8 MiB limit');
-        const data = new Uint8Array(await chosen.arrayBuffer());
+        let data;
+        let summary = chosen.name + ' · ' + chosen.size + ' B';
+        if (/\.gpx$/i.test(chosen.name)) {
+            if (type !== 6)
+                throw new Error('Select Course to send a GPX file.');
+            el('filename').textContent = 'Converting GPX…';
+            const course = await convertGpx(await chosen.text(), chosen.name);
+            data = course.data;
+            summary = course.name + ' · ' + (course.meters / 1000).toFixed(2) + ' km · ' +
+                course.count + ' points · ' + data.length + ' B FIT';
+        }
+        else {
+            data = new Uint8Array(await chosen.arrayBuffer());
+        }
         if (chosen !== file.files?.[0])
             return;
         validateFit(data, type);
         selected = { data, kind: type };
-        el('filename').textContent = chosen.name + ' · ' + chosen.size + ' B';
+        el('filename').textContent = summary;
         render();
     }
     catch (e) {
@@ -298,6 +307,16 @@ upload.onclick = () => {
             ? 'Watch acknowledged the course. Check its Courses menu.'
             : 'Watch acknowledged the workout. Check its workout list.';
     });
+};
+const sample = el('sample');
+sample.onchange = () => {
+    if (!sample.value)
+        return;
+    const a = document.createElement('a');
+    a.href = sample.value;
+    a.download = sample.value;
+    a.click();
+    sample.value = '';
 };
 button('export').onclick = () => {
     const a = document.createElement('a');

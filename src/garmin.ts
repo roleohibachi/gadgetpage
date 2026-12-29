@@ -16,9 +16,6 @@ import {
   activityHeader,
 } from './wire.js'
 
-import { listRequest, describeList } from './history.js'
-const PROTO = 5043,
-  REPLY = 5044
 const STATUS = 5000,
   GET = 5002,
   PUT = 5003,
@@ -38,13 +35,6 @@ type Progress = (count: number, total: number) => void
 class MissingIndex extends Error {}
 export class Garmin {
   private listed = new Set<number>()
-  private sequence = 0
-  private probe?: {
-    id: number
-    received: number
-    data?: Uint8Array
-    result?: string
-  }
   private decoder = new Decoder()
   private channel = 0
   private maxPacket = 375
@@ -174,51 +164,10 @@ export class Garmin {
       check(b.length === 5, 'Unknown auth negotiation')
       this.ack(id, bytes(0, b))
       this.log('Answered authentication negotiation')
-    } else if (id === REPLY && this.probe && short(b) === this.probe.id) {
-      const probe = this.probe,
-        offset = int(b, 2),
-        total = int(b, 6),
-        size = int(b, 10)
-      check(
-        total <= 1048576 &&
-          size === b.length - 14 &&
-          offset === probe.received &&
-          offset + size <= total,
-        'Invalid File Access response',
-      )
-      probe.data ??= new Uint8Array(total)
-      check(probe.data.length === total, 'File Access size changed')
-      probe.data.set(b.subarray(14), offset)
-      probe.received += size
-      this.ack(
-        REPLY,
-        size === total ? undefined : bytes(u16(probe.id), u32(offset), 0, 0),
-      )
-      if (probe.received === total) probe.result = describeList(probe.data)
     } else if (id === STATUS || id === DATA) {
       if (id === STATUS) {
         const original = short(b)
         if (original !== DATA) this.log('Status ' + original + ' → ' + b[2])
-        if (original === PROTO && this.probe) {
-          if (b.length >= 5 && short(b, 3) !== this.probe.id) return
-          const error = b[10] ?? 0
-          if (b[2] === 2 && error === 201) {
-            this.probe.result =
-              'Watch does not recognize the newer File Access request (status 2, error 201). Use List activities for the legacy directory.'
-            this.wake?.()
-            return
-          }
-          if (b[2] || b[9] || error) {
-            this.probe.result =
-              'File Access request declined (status ' +
-              b[2] +
-              ', error ' +
-              error +
-              ').'
-            this.wake?.()
-          }
-          return
-        }
         if (original === CONFIG)
           check(b[2] === 0, 'Host configuration rejected')
         if (![TYPES, 5007, CREATE, GET, PUT, DATA].includes(original)) return
@@ -438,22 +387,6 @@ export class Garmin {
       }
       this.log('Verified FIT activity at index ' + index)
       return { index, data }
-    }
-  }
-  async history() {
-    const id = ++this.sequence
-    this.probe = { id, received: 0 }
-    const n = listRequest.length
-    this.log('File Access list without synced-file exclusion')
-    try {
-      this.send(PROTO, bytes(u16(id), u32(0), u32(n), u32(n), listRequest))
-      await this.wait(() => !!this.probe?.result, 'File Access reply')
-      await this.writes
-      if (this.stopped) throw this.stopped
-      this.log(this.probe.result!)
-      return this.probe.result!
-    } finally {
-      this.probe = undefined
     }
   }
   async list(progress: Progress) {

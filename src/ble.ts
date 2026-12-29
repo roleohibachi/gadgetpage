@@ -153,7 +153,7 @@ export class Link {
       throw error
     })
   }
-  async open(selected: (label: string) => void, legacy = false, known?: Device) {
+  async open(selected: (label: string) => void, known?: Device) {
     const device = known ?? await this.choose()
     const finishPairing = !!device.id && !remembered.has(device.id)
     check(!this.closed, 'Cancelled')
@@ -192,7 +192,6 @@ export class Link {
       const map = maps.get(p.service)
       if (!map) continue
       const multi = p.service === uuid('2800')
-      if (legacy && multi) continue
       const pairs = multi
         ? [...p.pairs, ...p.pairs.map(([rx]) => [rx, rx])]
         : p.pairs
