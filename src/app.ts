@@ -1,0 +1,192 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { bluetooth, Link } from './ble.js'
+
+const el = (id: string) => document.getElementById(id)!
+const button = (id: string) => el(id) as HTMLButtonElement
+const connect = button('connect'),
+  cancel = button('cancel'),
+  list = button('list')
+const save = el('save') as HTMLAnchorElement
+const progress = document.querySelector('progress')!,
+  status = el('status'),
+  entries = el('entries')
+let link: Link | undefined,
+  busy = false,
+  ready = false
+const lines: string[] = []
+function log(message: string) {
+  lines.push(new Date().toISOString() + ' ' + message)
+  if (lines.length > 600) lines.shift()
+  el('log').textContent = lines.join('\n')
+  el('log').scrollTop = el('log').scrollHeight
+}
+function render() {
+  connect.hidden = !!link
+  connect.disabled = !bluetooth
+  cancel.hidden = !link
+  cancel.textContent = busy ? 'Cancel & disconnect' : 'Disconnect'
+  list.disabled = !ready || busy
+  entries
+    .querySelectorAll('button')
+    .forEach((b) => (b.disabled = list.disabled))
+  if (!busy) progress.hidden = true
+}
+function close(message: string) {
+  const old = link
+  link = undefined
+  old?.close()
+  ready = busy = false
+  entries.replaceChildren()
+  el('state').textContent = 'Disconnected'
+  el('watch').textContent = 'Connect your watch'
+  status.textContent = message
+  log(message)
+  render()
+}
+function failed(current: Link, e: Error) {
+  if (current !== link) return
+  close(
+    e.name === 'NotFoundError'
+      ? 'Selection cancelled or device unavailable.'
+      : e.message + ' Reconnect to retry.',
+  )
+}
+connect.onclick = async () => {
+  const current: Link = new Link(log, (e) => failed(current, e))
+  link = current
+  busy = true
+  render()
+  el('state').textContent = 'Connecting'
+  status.textContent = 'Select your watch and complete any pairing prompts.'
+  let timer: number | undefined
+  try {
+    const name = await current.open((label) => {
+      el('watch').textContent = label
+      status.textContent =
+        'Discovering services and waiting for the Garmin handshake…'
+      timer = window.setTimeout(
+        () => failed(current, new Error('Connection timeout.')),
+        60000,
+      )
+    })
+    if (link !== current) return
+    ready = true
+    busy = false
+    el('state').textContent = 'Connected · ' + name
+    status.textContent = 'Ready. Keep this tab visible during transfers.'
+    log('Session ready')
+    render()
+  } catch (e) {
+    failed(current, e as Error)
+  } finally {
+    clearTimeout(timer)
+  }
+}
+cancel.onclick = () =>
+  close(busy ? 'Cancelled. Reconnect to retry.' : 'Disconnected from watch.')
+window.addEventListener('pagehide', () => close('Session closed.'))
+async function transfer(
+  title: string,
+  run: (p: (n: number, total: number) => void) => Promise<string>,
+) {
+  const current = link
+  if (!current || !ready || busy) return
+  busy = true
+  render()
+  progress.hidden = false
+  progress.removeAttribute('value')
+  const start = performance.now()
+  let count = 0
+  status.textContent = title + '…'
+  log(title)
+  try {
+    const result = await run((n, total) => {
+      if (link !== current) return
+      count = n
+      progress.max = total
+      progress.value = n
+      status.textContent = title + ' · ' + Math.floor((100 * n) / total) + '%'
+    })
+    if (link !== current) return
+    const elapsed = performance.now() - start
+    log(
+      count +
+        ' B in ' +
+        Math.round(elapsed) +
+        ' ms · ' +
+        (count / elapsed).toFixed(2) +
+        ' kB/s',
+    )
+    current.stats()
+    status.textContent = result
+    busy = false
+    render()
+  } catch (e) {
+    failed(current, e as Error)
+  }
+}
+function offer(data: Uint8Array, name: string) {
+  if (save.hasAttribute('href')) URL.revokeObjectURL(save.href)
+  save.download = name
+  save.href = URL.createObjectURL(
+    new Blob([data], { type: 'application/octet-stream' }),
+  )
+  save.textContent = 'Save ' + name
+  save.hidden = false
+  save.click()
+}
+function show(items: { index: number; size: number; date: Date | null }[]) {
+  for (const item of items) {
+    if (entries.querySelector('[data-index="' + item.index + '"]')) continue
+    const row = document.createElement('div'),
+      get = document.createElement('button')
+    row.dataset.index = String(item.index)
+    row.className = 'entry'
+    row.textContent =
+      (item.date?.toLocaleString() || 'Activity #' + item.index) +
+      ' · ' +
+      Math.ceil(item.size / 1024) +
+      ' KB'
+    get.textContent = 'Download'
+    get.onclick = () =>
+      transfer('Downloading activity', async (update) => {
+        const data = await link!.protocol!.download(item.index, update)
+        offer(
+          data,
+          'activity-' +
+            (item.date?.toISOString().slice(0, 10) || 'undated') +
+            '-' +
+            item.index +
+            '.fit',
+        )
+        return 'FIT file verified. Use the save link if the download did not start.'
+      })
+    row.append(get)
+    entries.append(row)
+  }
+}
+list.onclick = () =>
+  transfer('Reading directory', async (p) => {
+    entries.replaceChildren()
+    const items = await link!.protocol!.list(p)
+    show(items)
+    return items.length
+      ? items.length + ' recorded activities available.'
+      : 'No activities in the legacy directory.'
+  })
+button('export').onclick = () => {
+  const a = document.createElement('a')
+  a.download =
+    'gadgetpage-log-' + new Date().toISOString().replace(/:/g, '-') + '.txt'
+  a.href = URL.createObjectURL(
+    new Blob([lines.join('\n')], { type: 'text/plain' }),
+  )
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000)
+}
+if (!bluetooth)
+  status.textContent = isSecureContext
+    ? 'Web Bluetooth unavailable. Use Chrome on Android.'
+    : 'Bluetooth needs HTTPS or localhost.'
+log(status.textContent!)
+render()

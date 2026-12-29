@@ -1,0 +1,125 @@
+// In-memory GATT peripheral for Node and browser tests.
+import { bytes, crc, Decoder, frame, int, short, u16, u32 } from '../js/wire.js'
+
+export function fit(kind) {
+  const records = bytes(0x40, 0, 0, 0, 0, 2, 1, 2, 0x84, 0, 1, 0, 0, 1, 0, kind)
+  const data = bytes(
+    12,
+    16,
+    u16(100),
+    u32(records.length),
+    0x2e,
+    70,
+    73,
+    84,
+    records,
+  )
+  return bytes(data, u16(crc(data)))
+}
+export function watch(multi = false, fault = '') {
+  const decoder = new Decoder(),
+    activity = fit(4),
+    commands = [],
+    lengths = []
+  const directory = bytes(
+    u16(42),
+    128,
+    4,
+    u32(0),
+    u32(activity.length),
+    u32(100),
+    new Uint8Array(16),
+  )
+  const device = new EventTarget(),
+    rx = new EventTarget()
+  const notify = (b) => {
+    rx.value = new DataView(b.buffer, b.byteOffset, b.length)
+    rx.dispatchEvent(new Event('characteristicvaluechanged'))
+  }
+  const send = (id, b) => {
+    const data = frame(id, b)
+    for (let i = 0; i < data.length; i += 9) {
+      const frag = data.subarray(i, i + 9)
+      notify(multi ? bytes(7, frag) : frag)
+    }
+  }
+  function hello() {
+    send(5024, bytes(u16(150), u16(123), u32(0), u16(456), u16(32), 0, 0, 0))
+    send(5101, bytes(1, u32(1)))
+    send(5050, bytes(1, 9))
+  }
+  let file, offset, sum
+  function chunk() {
+    if (offset === file.length) return
+    const part = file.subarray(offset, offset + 12)
+    sum = crc(part, sum)
+    send(5004, bytes(0, u16(sum + Number(fault === 'crc')), u32(offset), part))
+    offset += part.length
+  }
+  function handle(id, b) {
+    commands.push(id)
+    const reply = (...data) => send(5000, bytes(u16(id), 0, ...data))
+    if (id === 5000 && short(b) === 5004) {
+      if (b[3] === 2) return
+      if (int(b, 4) !== offset) throw Error('Bad ack')
+      chunk()
+    }
+    if (id === 5007) {
+      if (b.length !== 1 || ![0].includes(b[0]))
+        throw Error('Invalid file filter')
+      reply(0)
+    }
+    if (id === 5031) reply(2, 128, 4, 0, 128, 32, 0)
+    if (id === 5002) {
+      if (!commands.includes(5007)) throw Error('Missing file filter')
+      if (fault === 'stall') return
+      if (b.length !== 14 || b[6] !== 1) throw Error('Invalid download request')
+      file = short(b) === 42 ? activity : directory
+      offset = sum = 0
+      reply(0, u32(file.length))
+      chunk()
+    }
+  }
+  let writing = false
+  async function write(b) {
+    if (writing) throw Error('Concurrent write')
+    writing = true
+    await Promise.resolve()
+    lengths.push(b.length)
+    if (multi && !b[0]) {
+      if (b[1] === 5) notify(bytes(0, 6, u32(2), u32(0)))
+      else {
+        notify(bytes(0, 1, u32(2), u32(0), 1, 0, 0, 7, 0))
+        hello()
+      }
+    } else decoder.push(multi ? b.subarray(1) : b, handle)
+    writing = false
+  }
+  const uuid = (x) => '6a4e' + x + '-667b-11e3-949a-0800200c9a66'
+  Object.assign(rx, {
+    uuid: uuid(multi ? '2810' : 'cd28'),
+    properties: { notify: true },
+    getDescriptors: async () => [{ uuid: 'test-cccd' }],
+    startNotifications: async () => {
+      if (!multi) hello()
+    },
+  })
+  const tx = {
+    uuid: uuid(multi ? '2820' : '4c80'),
+    properties: { write: true },
+    writeValueWithResponse: write,
+    getDescriptors: async () => [],
+  }
+  device.name = 'Test Garmin'
+  device.gatt = {
+    connect: async () => {},
+    disconnect: () => {},
+    getPrimaryServices: async () => [
+      {
+        uuid: uuid(multi ? '2800' : '2401'),
+        getCharacteristics: async () => [rx, tx],
+      },
+    ],
+  }
+  return { device, commands, lengths }
+}

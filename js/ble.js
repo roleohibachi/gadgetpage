@@ -1,0 +1,146 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { Garmin } from './garmin.js';
+import { check } from './wire.js';
+export const bluetooth = navigator.bluetooth;
+const uuid = (part) => '6a4e' + part + '-667b-11e3-949a-0800200c9a66';
+const profiles = [
+    {
+        name: 'Multi-Link',
+        service: uuid('2800'),
+        pairs: Array.from({ length: 5 }, (_, i) => [
+            uuid('281' + i),
+            uuid('282' + i),
+        ]),
+    },
+    {
+        name: 'GFDI V1',
+        service: uuid('2401'),
+        pairs: [[uuid('cd28'), uuid('4c80')]],
+    },
+    {
+        name: 'GFDI V0',
+        service: '9b012401-bc30-ce9a-e111-0f67e491abde',
+        pairs: [
+            [
+                '4acbcd28-7425-868e-f447-915c8f00d0cb',
+                'df334c80-e6a7-d082-274d-78fc66f85e16',
+            ],
+        ],
+    },
+];
+const properties = [
+    'read',
+    'write',
+    'writeWithoutResponse',
+    'notify',
+    'indicate',
+    'broadcast',
+    'authenticatedSignedWrites',
+    'reliableWrite',
+    'writableAuxiliaries',
+];
+export class Link {
+    log;
+    fail;
+    device;
+    rx;
+    closed = false;
+    sizes = new Map();
+    protocol;
+    constructor(log, fail) {
+        this.log = log;
+        this.fail = fail;
+    }
+    lost = () => this.fail(new Error('Watch disconnected'));
+    notified = () => {
+        const v = this.rx.value;
+        const n = this.sizes.get(v.byteLength) ?? 0;
+        this.sizes.set(v.byteLength, n + 1);
+        if (!n)
+            this.log('Notification size ' + v.byteLength + ' B');
+        this.protocol.receive(new Uint8Array(v.buffer, v.byteOffset, v.byteLength));
+    };
+    stats() {
+        if (this.sizes.size)
+            this.log('RX bytes × count: ' +
+                Array.from(this.sizes, ([s, n]) => s + '×' + n).join(', '));
+    }
+    close() {
+        if (this.closed)
+            return;
+        this.closed = true;
+        this.stats();
+        this.protocol?.stop();
+        this.rx?.removeEventListener('characteristicvaluechanged', this.notified);
+        this.device?.removeEventListener('gattserverdisconnected', this.lost);
+        this.device?.gatt.disconnect();
+    }
+    async open(selected) {
+        check(bluetooth, 'Web Bluetooth unavailable');
+        const device = await bluetooth.requestDevice({
+            acceptAllDevices: true,
+            optionalServices: profiles.map((p) => p.service),
+        });
+        check(!this.closed, 'Cancelled');
+        this.device = device;
+        device.addEventListener('gattserverdisconnected', this.lost);
+        selected(device.name || 'Garmin watch');
+        this.log('Connecting to GATT');
+        await device.gatt.connect();
+        if (this.closed) {
+            device.gatt.disconnect();
+            throw new Error('Cancelled');
+        }
+        const services = await device.gatt.getPrimaryServices();
+        const maps = new Map();
+        for (const s of services) {
+            this.log('Service ' + s.uuid);
+            const map = new Map();
+            maps.set(s.uuid, map);
+            for (const c of await s.getCharacteristics()) {
+                map.set(c.uuid, c);
+                this.log('  ' +
+                    c.uuid +
+                    ' ' +
+                    properties.filter((k) => c.properties[k]).join(' '));
+                try {
+                    for (const d of await c.getDescriptors())
+                        this.log('    Descriptor ' + d.uuid);
+                }
+                catch (e) {
+                    this.log('    Descriptor discovery: ' + e.name);
+                }
+            }
+        }
+        for (const p of profiles) {
+            const map = maps.get(p.service);
+            if (!map)
+                continue;
+            const multi = p.service === uuid('2800');
+            const pairs = multi
+                ? [...p.pairs, ...p.pairs.map(([rx]) => [rx, rx])]
+                : p.pairs;
+            for (const [r, t] of pairs) {
+                const rx = map.get(r), tx = map.get(t);
+                if (!rx ||
+                    !tx ||
+                    !(rx.properties.notify || rx.properties.indicate) ||
+                    !(tx.properties.write || tx.properties.writeWithoutResponse))
+                    continue;
+                check(!this.closed, 'Cancelled');
+                this.log(p.name + ' · TX limit ' + (multi ? 20 : 19) + ' B');
+                const protocol = new Garmin(multi, (b) => tx.properties.write
+                    ? tx.writeValueWithResponse(b)
+                    : tx.writeValueWithoutResponse(b), this.log, this.fail);
+                this.protocol = protocol;
+                this.rx = rx;
+                rx.addEventListener('characteristicvaluechanged', this.notified);
+                await rx.startNotifications();
+                check(!this.closed, 'Cancelled');
+                await protocol.start();
+                return p.name;
+            }
+        }
+        throw new Error('No usable Garmin transfer service. Try watch pairing mode.');
+    }
+}

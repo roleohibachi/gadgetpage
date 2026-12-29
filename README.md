@@ -1,0 +1,52 @@
+# GadgetPage
+
+Experimental, foreground-only Garmin transfers over Web Bluetooth. Target devices are the Forerunner 920XT first and fēnix 7S second. On the 920XT firmware 10.20, the new test activity matched its USB copy byte for byte. The fēnix 7S remains untested.
+
+## Run the page
+
+Serve this directory over HTTPS, including the TypeScript source and license. The browser-ready JavaScript is included. No runtime dependencies, backend, installation, analytics or service worker are needed. Opening index.html directly from disk is unreliable because it uses JavaScript modules.
+
+For local testing with an Android phone connected by USB and authorized for ADB, run these commands from the project directory.
+
+    adb reverse tcp:8794 tcp:8794
+    python3 -m http.server 8794 --bind 127.0.0.1
+
+Open http://localhost:8794/ in Android Chrome. USB only forwards the page in this setup. All watch transfers use BLE. A plain HTTP LAN address will not work. If hosting the page on HTTPS, no USB connection is needed.
+
+## First hardware checks
+
+1. Begin with the 920XT. Record its firmware, Android version and Chrome version. Disconnect competing companion apps temporarily. Keep existing bonds intact. Put the watch in phone pairing mode if it is not visible.
+2. Tap **Connect watch**, select only the intended Garmin and handle any Android pairing prompt. The chooser allows all nearby devices because older watches may omit service advertisements. Access is requested only for the three Garmin transfer services. Service, characteristic and descriptor discovery appears under **Connection diagnostics**.
+3. Wait for Connected. Tap **List activities** and download a small, known activity. Verify the saved file in an independent FIT reader and check that the activity remains on the watch. If the browser suppresses automatic saving, tap the save link.
+4. Disconnect, reconnect, repeat, then interrupt a download with **Cancel & disconnect**. Reconnect and retry from the beginning. Compare behavior with a companion app active. Export the log after each test. Record the elapsed time, bytes and rate. Notification lengths are observations, not measurements of negotiated MTU.
+6. Repeat on the fēnix 7S. Compare the selected transport, directory contents and throughput. If a session fails, keep the diagnostic log and note the last action and any watch prompt. Review logs for identifying information before sharing. They contain timestamps, identifiers for services and product model, firmware, sizes, status codes and browser errors, without raw FIT or Bluetooth packet contents.
+
+Keep the tab visible and the screen awake. Cancel or disconnect ends the app session. Android can retain pairing and browser permissions. Files and diagnostics stay in page memory until reload or page disposal, apart from downloads you save.
+
+## Protocol and limits
+
+- src/ble.ts discovers characteristics within each service. It prefers plain Multi-Link, then GFDI V1 and V0. It also handles single-characteristic Multi-Link watches.
+- src/garmin.ts runs one operation at a time, handling device information, capability negotiation, supported file types and the legacy directory transfer protocol. Writes are serialized, with 19 bytes of framed data plus a one-byte channel for Multi-Link. There is no MTU probing or automatic replay. A stalled write times out after 12 seconds and a missing protocol response after 20 seconds.
+- src/wire.ts implements COBS, packet and running CRCs, directory parsing and FIT checks. File checks cover header, size, CRC and file_id type, not every record or sport-specific constraint. The download limit is 64 MiB.
+- No file deletion, archive flags, watch settings, time updates or setup-wizard completion commands are sent. Initial vendor onboarding may still be needed. The browser and OS manage Bluetooth bonding.
+
+## Development
+
+Use Node 18 or later. Run npm install and npm test to rebuild js/ and run the in-memory peripheral tests. Run npm run build after changes to src/. The simulated GATT server in test/watch.js exercises both transports, but shares framing code with the client. Only hardware tests can confirm interoperability.
+
+## License and source
+
+GadgetPage is distributed under AGPL-3.0-or-later. See LICENSE. This directory includes the corresponding TypeScript source, tests, package.json and tsconfig.json. Keep them available alongside the compiled page when distributing or hosting it.
+
+The TypeScript port adapts the Garmin protocol implementation in Gadgetbridge, including GarminSupport, CommunicatorV1/V2, CobsCoDec, ChecksumCalculator, FileTransferHandler and Garmin message classes.
+
+https://codeberg.org/Freeyourgadget/Gadgetbridge/src/branch/master/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/garmin
+
+Upstream notices for the adapted code include
+
+- Copyright (C) 2023-2024 Petr Kadlec
+- Copyright (C) 2024-2026 Daniele Gobbetti, José Rebelo, kuhy, Thomas Kuehne
+- Copyright (C) 2024-2026 Daniele Gobbetti, Vadim Radu, Thomas Kuehne
+- Copyright (C) 2024-2026 Daniele Gobbetti, beautiful_orca, Thomas Kuehne
+
+This software is provided without warranty. See LICENSE for the full terms.

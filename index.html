@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta name="theme-color" content="#112e36" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
+  />
+  <title>GadgetPage · Garmin transfers</title>
+  <link rel="stylesheet" href="style.css" />
+  <script type="module" src="js/app.js"></script>
+  <main>
+    <header>
+      <strong
+        ><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true">
+          <path
+            fill="none"
+            stroke="currentColor"
+            stroke-width="3"
+            d="M2 23 12 5l10 18H2m13-12 4-6 10 18"
+          /></svg
+        >GadgetPage</strong
+      ><span>Garmin · BLE</span>
+    </header>
+    <section class="hero">
+      <svg class="lines" viewBox="0 0 400 200" aria-hidden="true">
+        <defs>
+          <path
+            id="ridge"
+            d="M0 200 Q64 105 119 136 T230 78 T400 3"
+            fill="none"
+            stroke="currentColor"
+          />
+        </defs>
+        <use href="#ridge" />
+        <use href="#ridge" y="10" />
+        <use href="#ridge" y="20" />
+        <use href="#ridge" y="30" />
+        <use href="#ridge" y="40" />
+        <use href="#ridge" y="50" />
+        <use href="#ridge" y="60" />
+        <use href="#ridge" y="70" />
+        <use href="#ridge" y="80" />
+        <use href="#ridge" y="90" />
+        <use href="#ridge" y="100" />
+      </svg>
+      <div id="state">Disconnected</div>
+      <h1 id="watch">Connect your watch</h1>
+      <p id="status" role="status">
+        Choose your Garmin in the Bluetooth menu. Keep this page open during
+        transfers.
+      </p>
+      <progress hidden></progress>
+      <button id="connect">Connect watch</button>
+      <button id="cancel" hidden>Disconnect</button>
+    </section>
+    <div class="panels">
+      <section>
+        <h2>Recorded activities</h2>
+        <p>Save original FIT files from your watch.</p>
+        <button id="list" disabled>List activities</button>
+        <div id="entries"></div>
+        <a id="save" hidden>Save FIT file</a>
+      </section>
+    </div>
+    <details>
+      <summary>Connection diagnostics</summary>
+      <p>
+        Service IDs, firmware, packet sizes and transfer rates. Review before
+        sharing.
+      </p>
+      <button id="export">Export log</button>
+      <pre id="log"></pre>
+    </details>
+    <footer>
+      Local transfers · No cloud sync <a href="README.md">Help &amp; source</a>
+    </footer>
+  </main>
+</html>
