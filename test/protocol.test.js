@@ -301,3 +301,29 @@ test('a failed registration does not mark a watch as set up', async () => {
   assert.deepEqual(recentWatches(),[])
   link.close()
 })
+
+test('course upload uses type 128/6 and rejects mismatched files before creating a slot', async () => {
+  const { readFileSync } = await import('node:fs')
+  const course = new Uint8Array(readFileSync(new URL('../gp-course.fit', import.meta.url)))
+  mock = watch(true, 'course')
+  const link = new Link(() => {}, assert.fail)
+  await link.open(() => {})
+  const session = link.protocol
+  const progress = () => {}
+  await assert.rejects(session.upload(course, progress, 5), /workout/)
+  await assert.rejects(session.upload(fit(5), progress, 6), /course/)
+  await assert.rejects(session.upload(fit(4), progress, 6), /course/)
+  assert.equal(mock.commands.includes(5005), false)
+  await session.upload(course, progress, 6)
+  assert.deepEqual(Uint8Array.from(mock.uploaded), course)
+  link.close()
+})
+
+test('a workout slot in response to a course request stops the upload', async () => {
+  mock = watch(true, 'wrong-type')
+  const link = new Link(() => {}, assert.fail)
+  await link.open(() => {})
+  await assert.rejects(link.protocol.upload(fit(6), () => {}, 6), /course slot/)
+  assert.equal(mock.commands.includes(5003), false)
+  link.close()
+})

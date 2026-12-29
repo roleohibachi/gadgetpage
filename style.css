@@ -208,3 +208,21 @@ footer {
 #recent button { overflow-wrap:anywhere; max-width:100% }
 #recent .forget { background:transparent; color:white; text-decoration:underline }
 #legacy { margin-bottom:8px }
+
+.what {
+  display: block;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  margin: 14px 0 6px;
+}
+#kind {
+  width: 100%;
+  padding: 10px;
+  font: inherit;
+  color: inherit;
+  background: white;
+  border: 1px solid #829894;
+  border-radius: 8px;
+}
+#format { margin-top: 12px }

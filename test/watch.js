@@ -131,9 +131,9 @@ export function watch(multi = false, fault = '') {
     }
     if (id === 5005) {
       if (fault === 'full') return reply(2, u16(0), 128, 5, u16(0))
-      if (b[4] !== 128 || b[5] !== 5 || b.length !== 22)
+      if (b[4] !== 128 || b[5] !== (['course', 'wrong-type'].includes(fault) ? 6 : 5) || b.length !== 22)
         throw Error('Invalid create')
-      reply(0, u16(22), 128, 5, u16(1))
+      reply(0, u16(22), 128, fault === 'wrong-type' ? 5 : b[5], u16(1))
     }
     if (id === 5003) {
       if (short(b) !== 22) throw Error('Wrong index')

@@ -39,7 +39,7 @@ Keep the tab visible and the screen awake. Cancel or disconnect ends the app ses
 
 - src/ble.ts discovers characteristics within each service. It prefers plain Multi-Link, then GFDI V1 and V0. It also handles single-characteristic Multi-Link watches.
 - src/garmin.ts runs one operation at a time, handling device information, capability negotiation, supported file types and the legacy directory transfer protocol. Writes are serialized, with 19 bytes of framed data plus a one-byte channel for Multi-Link. There is no MTU probing or automatic replay. A stalled write times out after 12 seconds and a missing protocol response after 20 seconds.
-- src/wire.ts implements COBS, packet and running CRCs, directory parsing and FIT checks. File checks cover header, size, CRC and file_id type, not every record or sport-specific constraint. Limits are 64 MiB per download and 8 MiB per workout.
+- src/wire.ts implements COBS, packet and running CRCs, directory parsing and FIT checks. File checks cover header, size, CRC and file_id type, not every record or sport-specific constraint. Limits are 64 MiB per download and 8 MiB per workout or course.
 - GadgetPage sends pair, sync and setup completion events after the first handshake for each watch in this browser. The page stores up to three recent watch names and browser-issued IDs in local storage. Reconnect uses an existing browser grant when available and otherwise opens the chooser. Forget clears the local entry and makes the next connection repeat setup. Clearing site data, changing origins or dropping off the list also repeats setup. If storage is blocked, the list lasts for the current tab session. Browser permissions and system bonds are managed separately. Use **Connect with older Bluetooth service** in diagnostics to force the legacy transport. No file deletion, archive flags, watch settings or time updates are sent. Initial vendor onboarding may still be needed. The browser and OS manage Bluetooth bonding.
 - Connection diagnostics → Check newer file protocol requests the first File Access page without excluding synced files. It reports counts only and leaves archive flags alone. A timeout closes the connection.
 - Reliable Multi-Link, full protobuf file sync, calendar scheduling, chained FIT files, ANT+, USB watch transfer and background sync are outside this prototype. A watch requiring newer sync may report an empty or incomplete directory. Stock iOS Safari lacks Web Bluetooth.
@@ -72,6 +72,12 @@ Upstream notices for the adapted code include
 - Copyright (C) 2026 Thomas Kuehne
 
 This software is provided without warranty. See LICENSE for the full terms.
+
+## Sending files
+
+Under **Send to watch**, choose **Workout plan** for a structured FIT workout (file ID type 5) or **Course** for a FIT route (type 6). Export the course in FIT format from your route planner. GPX and TCX need conversion first. Changing the selection clears the chosen file. The page checks the FIT file ID, size and CRC before requesting a slot.
+
+For a first course test, save the included gp-course.fit, select **Course**, choose the saved file and send it. Look for **GP Test 1km** in the Courses menu and verify its distance. This synthetic out-and-back track at the equator is for testing the transfer only. It was generated and decoded using Garmin's FIT SDK. Course uploads await a hardware test.
 
 ## Workout transfer test
 

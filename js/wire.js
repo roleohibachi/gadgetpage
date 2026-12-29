@@ -144,7 +144,8 @@ function readIdentity(b, kind) {
                 d.global === 0 &&
                 d.offset >= 0 &&
                 i + d.length <= b.length &&
-                b[i + d.offset] === kind, kind === 5 ? 'Expected a FIT workout' : 'Expected a FIT activity');
+                b[i + d.offset] === kind, kind === 6 ? 'Expected a FIT course' :
+                kind === 5 ? 'Expected a FIT workout' : 'Expected a FIT activity');
             const stamp = d.time < 0 ? 0 : view(b).getUint32(i + d.time, d.little);
             return stamp && stamp !== 0xffffffff
                 ? new Date((stamp + 631065600) * 1000)

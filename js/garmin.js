@@ -422,13 +422,15 @@ export class Garmin {
         validateFit(data, 4);
         return data;
     }
-    async upload(file, progress) {
-        validateFit(file, 5);
+    async upload(file, progress, kind = 5) {
+        check(kind === 5 || kind === 6, 'Unsupported upload type');
+        validateFit(file, kind);
+        const name = kind === 6 ? 'Course' : 'Workout';
         check(this.maxPacket > 13, 'Unsupported GFDI packet size');
-        this.log('Creating workout file 128/5, ' + file.length + ' bytes');
-        const created = await this.request(CREATE, bytes(u32(file.length), 128, 5, u16(0), 0, 0, u16(65535), u16(0), crypto.getRandomValues(new Uint8Array(8))));
-        check(short(created) > 0 && created[2] === 128 && created[3] === 5, 'Invalid workout slot');
-        this.log('Workout slot ' + short(created));
+        this.log('Creating ' + name + ' file 128/' + kind + ', ' + file.length + ' bytes');
+        const created = await this.request(CREATE, bytes(u32(file.length), 128, kind, u16(0), 0, 0, u16(65535), u16(0), crypto.getRandomValues(new Uint8Array(8))));
+        check(short(created) > 0 && created[2] === 128 && created[3] === kind, 'Watch returned an invalid ' + name.toLowerCase() + ' slot');
+        this.log(name + ' slot ' + short(created));
         const ready = await this.request(PUT, bytes(u16(short(created)), u32(file.length), u32(0), u16(0)));
         check(int(ready) === 0 && short(ready, 8) === 0, 'Cannot resume an existing upload');
         let sum = 0, pos = 0;
@@ -437,8 +439,8 @@ export class Garmin {
             sum = crc(chunk, sum);
             const reply = await this.request(DATA, bytes(0, u16(sum), u32(pos), chunk));
             pos += chunk.length;
-            this.log('Workout acknowledged ' + int(reply) + ' of ' + file.length + ' bytes');
-            check(int(reply) === pos, 'Wrong workout acknowledgement offset');
+            this.log(name + ' acknowledged ' + int(reply) + ' of ' + file.length + ' bytes');
+            check(int(reply) === pos, 'Wrong ' + name.toLowerCase() + ' acknowledgement offset');
             progress(pos, file.length);
         }
         this.send(EVENT, bytes(0, 0));

@@ -66,10 +66,20 @@
         <a id="save" hidden>Save FIT file</a>
       </section>
       <section>
-        <h2>Send a workout</h2>
-        <p>Choose a structured workout in FIT format. <a href="gp-test.fit" download>Save a one-minute test workout</a>.</p>
-        <label>Choose file<input type="file" accept=".fit" id="file" /></label>
-        <p id="filename">No file selected</p>
+        <h2>Send to watch</h2>
+        <label for="kind" class="what">What to send</label>
+        <select id="kind" aria-describedby="format">
+          <option value="5">Workout plan</option>
+          <option value="6">Course</option>
+        </select>
+        <p id="format">
+          <span id="workout-help">Choose a structured FIT workout (.fit).
+            <a href="gp-test.fit" download>Save a one-minute test workout</a>.</span>
+          <span id="course-help" hidden>Choose a FIT course (.fit). Export GPX routes as FIT courses first.
+            <a href="gp-course.fit" download>Save a 1 km test course</a>.</span>
+        </p>
+        <label>Choose file<input type="file" accept=".fit" id="file" aria-describedby="format filename" /></label>
+        <p id="filename" role="status">No file selected</p>
         <button disabled id="upload">Send to watch</button>
       </section>
     </div>

@@ -8,7 +8,8 @@ const connect = button('connect'),
   cancel = button('cancel'),
   list = button('list'),
   upload = button('upload')
-const file = el('file') as HTMLInputElement,
+const kind = el('kind') as HTMLSelectElement,
+  file = el('file') as HTMLInputElement,
   save = el('save') as HTMLAnchorElement
 const progress = document.querySelector('progress')!,
   status = el('status'),
@@ -16,7 +17,7 @@ const progress = document.querySelector('progress')!,
 let link: Link | undefined,
   busy = false,
   ready = false,
-  workout: Uint8Array | undefined
+  selected: { data: Uint8Array; kind: 5 | 6 } | undefined
 let uploadInProgress = false
 let cursor: number | undefined
 const recent = el('recent')
@@ -40,7 +41,8 @@ function render() {
   button('older').disabled = list.disabled || cursor === 0
   button('previous').disabled = list.disabled
   button('history').disabled = list.disabled
-  upload.disabled = list.disabled || !workout
+  upload.disabled = list.disabled || !selected
+  kind.disabled = busy
   file.disabled = busy
   entries
     .querySelectorAll('button')
@@ -261,36 +263,54 @@ list.onclick = () =>
       ? items.length + ' recorded activities available.'
       : 'No activities in the legacy directory.'
   })
+function clearSelection() {
+  file.value = ''
+  selected = undefined
+  el('filename').textContent = 'No file selected'
+  render()
+}
+function updateKind() {
+  el('course-help').hidden = kind.value !== '6'
+  el('workout-help').hidden = kind.value !== '5'
+  clearSelection()
+}
+kind.onchange = updateKind
+updateKind()
 file.onchange = async () => {
   const chosen = file.files?.[0]
-  workout = undefined
+  const type = kind.value === '6' ? 6 : 5
+  selected = undefined
   el('filename').textContent = 'No file selected'
   render()
   if (!chosen) return
   try {
-    if (chosen.size > 8 * 1024 * 1024)
-      throw new Error('Workout exceeds 8 MiB limit')
+    if (/\.gpx$/i.test(chosen.name))
+      throw new Error('Export the route as a FIT course (.fit) before sending.')
+    if (chosen.size > 8 * 1024 * 1024) throw new Error('File exceeds 8 MiB limit')
     const data = new Uint8Array(await chosen.arrayBuffer())
     if (chosen !== file.files?.[0]) return
-    validateFit(data, 5)
-    workout = data
+    validateFit(data, type)
+    selected = {data, kind: type}
     el('filename').textContent = chosen.name + ' · ' + chosen.size + ' B'
     render()
   } catch (e) {
-    el('filename').textContent = (e as Error).message
+    if (chosen === file.files?.[0]) el('filename').textContent = (e as Error).message
   }
 }
-upload.onclick = () =>
-  transfer('Sending workout', async (p) => {
-    const selected = workout!
+upload.onclick = () => {
+  if (!selected) return
+  const {data, kind: type} = selected
+  const name = type === 6 ? 'course' : 'workout'
+  return transfer('Sending ' + name, async (p) => {
     uploadInProgress = true
-    await link!.protocol!.upload(selected, p)
+    await link!.protocol!.upload(data, p, type)
     uploadInProgress = false
-    file.value = ''
-    workout = undefined
-    el('filename').textContent = 'No file selected'
-    return 'Watch acknowledged the workout. Check its workout list.'
+    clearSelection()
+    return type === 6
+      ? 'Watch acknowledged the course. Check its Courses menu.'
+      : 'Watch acknowledged the workout. Check its workout list.'
   })
+}
 button('export').onclick = () => {
   const a = document.createElement('a')
   a.download = 'gadgetpage-log-' + new Date().toISOString().replace(/:/g, '-') + '.txt'

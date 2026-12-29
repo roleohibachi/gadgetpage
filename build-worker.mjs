@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 
 const files = [
   'index.html', 'style.css', 'js/app.js', 'js/ble.js', 'js/garmin.js',
-  'js/history.js', 'js/wire.js', 'gp-test.fit', 'README.md', 'LICENSE',
+  'js/history.js', 'js/wire.js', 'gp-test.fit', 'gp-course.fit', 'README.md', 'LICENSE',
 ]
 const worker = readFileSync('src/service-worker.js', 'utf8')
 const hash = createHash('sha256').update(worker)

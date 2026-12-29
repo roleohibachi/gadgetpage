@@ -486,16 +486,18 @@ export class Garmin {
     validateFit(data, 4)
     return data
   }
-  async upload(file: Uint8Array, progress: Progress) {
-    validateFit(file, 5)
+  async upload(file: Uint8Array, progress: Progress, kind: 5 | 6 = 5) {
+    check(kind === 5 || kind === 6, 'Unsupported upload type')
+    validateFit(file, kind)
+    const name = kind === 6 ? 'Course' : 'Workout'
     check(this.maxPacket > 13, 'Unsupported GFDI packet size')
-    this.log('Creating workout file 128/5, ' + file.length + ' bytes')
+    this.log('Creating ' + name + ' file 128/' + kind + ', ' + file.length + ' bytes')
     const created = await this.request(
       CREATE,
       bytes(
         u32(file.length),
         128,
-        5,
+        kind,
         u16(0),
         0,
         0,
@@ -505,10 +507,10 @@ export class Garmin {
       ),
     )
     check(
-      short(created) > 0 && created[2] === 128 && created[3] === 5,
-      'Invalid workout slot',
+      short(created) > 0 && created[2] === 128 && created[3] === kind,
+      'Watch returned an invalid ' + name.toLowerCase() + ' slot',
     )
-    this.log('Workout slot ' + short(created))
+    this.log(name + ' slot ' + short(created))
     const ready = await this.request(
       PUT,
       bytes(u16(short(created)), u32(file.length), u32(0), u16(0)),
@@ -527,8 +529,8 @@ export class Garmin {
         bytes(0, u16(sum), u32(pos), chunk),
       )
       pos += chunk.length
-      this.log('Workout acknowledged ' + int(reply) + ' of ' + file.length + ' bytes')
-      check(int(reply) === pos, 'Wrong workout acknowledgement offset')
+      this.log(name + ' acknowledged ' + int(reply) + ' of ' + file.length + ' bytes')
+      check(int(reply) === pos, 'Wrong ' + name.toLowerCase() + ' acknowledgement offset')
       progress(pos, file.length)
     }
     this.send(EVENT, bytes(0, 0))
