@@ -1,18 +1,22 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { bluetooth, Link } from './ble.js'
+import { validateFit } from './wire.js'
 
 const el = (id: string) => document.getElementById(id)!
 const button = (id: string) => el(id) as HTMLButtonElement
 const connect = button('connect'),
   cancel = button('cancel'),
-  list = button('list')
-const save = el('save') as HTMLAnchorElement
+  list = button('list'),
+  upload = button('upload')
+const file = el('file') as HTMLInputElement,
+  save = el('save') as HTMLAnchorElement
 const progress = document.querySelector('progress')!,
   status = el('status'),
   entries = el('entries')
 let link: Link | undefined,
   busy = false,
-  ready = false
+  ready = false,
+  workout: Uint8Array | undefined
 let cursor: number | undefined
 const startIndex = el('start-index') as HTMLInputElement
 const lines: string[] = []
@@ -32,6 +36,8 @@ function render() {
   button('older').disabled = list.disabled || cursor === 0
   button('previous').disabled = list.disabled
   button('history').disabled = list.disabled
+  upload.disabled = list.disabled || !workout
+  file.disabled = busy
   entries
     .querySelectorAll('button')
     .forEach((b) => (b.disabled = list.disabled))
@@ -55,7 +61,8 @@ function failed(current: Link, e: Error) {
   close(
     e.name === 'NotFoundError'
       ? 'Selection cancelled or device unavailable.'
-      : e.message + ' Reconnect to retry.',
+      : e.message +
+          ' Reconnect to retry. Check the watch before repeating an upload.',
   )
 }
 connect.onclick = async () => {
@@ -223,10 +230,37 @@ list.onclick = () =>
       ? items.length + ' recorded activities available.'
       : 'No activities in the legacy directory.'
   })
+file.onchange = async () => {
+  const chosen = file.files?.[0]
+  workout = undefined
+  el('filename').textContent = 'No file selected'
+  render()
+  if (!chosen) return
+  try {
+    if (chosen.size > 8 * 1024 * 1024)
+      throw new Error('Workout exceeds 8 MiB limit')
+    const data = new Uint8Array(await chosen.arrayBuffer())
+    if (chosen !== file.files?.[0]) return
+    validateFit(data, 5)
+    workout = data
+    el('filename').textContent = chosen.name + ' · ' + chosen.size + ' B'
+    render()
+  } catch (e) {
+    el('filename').textContent = (e as Error).message
+  }
+}
+upload.onclick = () =>
+  transfer('Sending workout', async (p) => {
+    const selected = workout!
+    await link!.protocol!.upload(selected, p)
+    file.value = ''
+    workout = undefined
+    el('filename').textContent = 'No file selected'
+    return 'Watch acknowledged the workout. Check its workout list.'
+  })
 button('export').onclick = () => {
   const a = document.createElement('a')
-  a.download =
-    'gadgetpage-log-' + new Date().toISOString().replace(/:/g, '-') + '.txt'
+  a.download = 'gadgetpage-log-' + new Date().toISOString().replace(/:/g, '-') + '.txt'
   a.href = URL.createObjectURL(
     new Blob([lines.join('\n')], { type: 'text/plain' }),
   )

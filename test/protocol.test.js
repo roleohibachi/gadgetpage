@@ -36,6 +36,7 @@ test('CRC and split, coalesced and corrupted COBS frames', () => {
   assert.throws(() => d.push(bytes(0, 4, 3, 0), receive), /COBS/)
 })
 test('FIT type, size and integrity checks', () => {
+  assert.throws(() => validateFit(fit(4), 5), /workout/)
   const file = fit(5)
   file[16] ^= 1
   assert.throws(() => validateFit(file, 5), /CRC/)
@@ -53,6 +54,10 @@ for (const multi of [false, true])
     assert.equal(rows.length, 1)
     assert.equal(rows[0].index, 42)
     assert.deepEqual(await session.download(42, progress), fit(4))
+    await assert.rejects(session.upload(fit(4), progress), /workout/)
+    assert.equal(mock.commands.includes(5005), false)
+    await session.upload(fit(5), progress)
+    assert.deepEqual(Uint8Array.from(mock.uploaded), fit(5))
     assert.ok(Math.max(...mock.lengths) <= (multi ? 20 : 19))
     assert.ok(!mock.commands.some((id) => id === 5006 || id === 5008))
     link.close()
@@ -93,6 +98,22 @@ test('interrupted listing can restart on a fresh connection', async () => {
   assert.equal((await retry.protocol.list(() => {})).length, 1)
   retry.close()
 })
+for (const fault of ['full', 'wrong-offset'])
+  test('stop on ' + fault + ' without replay', async () => {
+    mock = watch(true, fault)
+    const link = new Link(() => {}, assert.fail)
+    await link.open(() => {})
+    await assert.rejects(
+      link.protocol.upload(fit(5), () => {}),
+      /rejected|offset/,
+    )
+    assert.equal(
+      mock.commands.filter((n) => n === 5004).length,
+      fault === 'full' ? 0 : 1,
+    )
+    link.close()
+  })
+
 for (const rejected of [false, true])
   test('history query ' + (rejected ? 'unsupported' : 'chunked'), async () => {
     const decoder = new Decoder()
@@ -205,14 +226,8 @@ test('full size in status with partial payload keeps the session usable', async 
   const link = new Link(() => {}, assert.fail)
   await link.open(() => {})
   const { found } = await link.protocol.older(() => {})
-  assert.deepEqual(
-    found.map((item) => item.index),
-    [41, 39],
-  )
-  assert.equal(
-    (await link.protocol.download(39, () => {})).length,
-    found[1].size,
-  )
+  assert.deepEqual(found.map(item => item.index), [41, 39])
+  assert.equal((await link.protocol.download(39, () => {})).length, found[1].size)
   link.close()
 })
 test('oversized payload aborts the scan', async () => {
@@ -224,5 +239,16 @@ test('oversized payload aborts the scan', async () => {
     /more than the requested header/,
   )
   assert.equal(mock.commands.filter((id) => id === 5002).length, 2)
+  link.close()
+})
+
+test('Garmin SDK workout with uint8 file type transfers intact', async () => {
+  const { readFileSync } = await import('node:fs')
+  const workout = new Uint8Array(readFileSync(new URL('../gp-test.fit', import.meta.url)))
+  mock = watch(true)
+  const link = new Link(() => {}, assert.fail)
+  await link.open(() => {})
+  await link.protocol.upload(workout, () => {})
+  assert.deepEqual(Uint8Array.from(mock.uploaded), workout)
   link.close()
 })

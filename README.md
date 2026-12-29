@@ -19,6 +19,7 @@ Open http://localhost:8794/ in Android Chrome. USB only forwards the page in thi
 2. Tap **Connect watch**, select only the intended Garmin and handle any Android pairing prompt. The chooser allows all nearby devices because older watches may omit service advertisements. Access is requested only for the three Garmin transfer services. Service, characteristic and descriptor discovery appears under **Connection diagnostics**.
 3. Wait for Connected. Tap **List activities** and download a small, known activity. Verify the saved file in an independent FIT reader and check that the activity remains on the watch. If the browser suppresses automatic saving, tap the save link.
 4. Disconnect, reconnect, repeat, then interrupt a download with **Cancel & disconnect**. Reconnect and retry from the beginning. Compare behavior with a companion app active. Export the log after each test. Record the elapsed time, bytes and rate. Notification lengths are observations, not measurements of negotiated MTU.
+5. Only after read tests succeed, choose a known compatible, disposable structured workout FIT file. **Send to watch** writes a new file. Verify the name and steps and start the workout on the watch. Acknowledgement alone does not establish that the workout is usable. Interrupted uploads can leave a partial or duplicate file. Inspect the watch before retrying.
 6. Repeat on the fēnix 7S. Compare the selected transport, directory contents and throughput. If a session fails, keep the diagnostic log and note the last action and any watch prompt. Review logs for identifying information before sharing. They contain timestamps, identifiers for services and product model, firmware, sizes, status codes and browser errors, without raw FIT or Bluetooth packet contents.
 
 Keep the tab visible and the screen awake. Cancel or disconnect ends the app session. Android can retain pairing and browser permissions. Files and diagnostics stay in page memory until reload or page disposal, apart from downloads you save.
@@ -27,7 +28,7 @@ Keep the tab visible and the screen awake. Cancel or disconnect ends the app ses
 
 - src/ble.ts discovers characteristics within each service. It prefers plain Multi-Link, then GFDI V1 and V0. It also handles single-characteristic Multi-Link watches.
 - src/garmin.ts runs one operation at a time, handling device information, capability negotiation, supported file types and the legacy directory transfer protocol. Writes are serialized, with 19 bytes of framed data plus a one-byte channel for Multi-Link. There is no MTU probing or automatic replay. A stalled write times out after 12 seconds and a missing protocol response after 20 seconds.
-- src/wire.ts implements COBS, packet and running CRCs, directory parsing and FIT checks. File checks cover header, size, CRC and file_id type, not every record or sport-specific constraint. The download limit is 64 MiB.
+- src/wire.ts implements COBS, packet and running CRCs, directory parsing and FIT checks. File checks cover header, size, CRC and file_id type, not every record or sport-specific constraint. Limits are 64 MiB per download and 8 MiB per workout.
 - No file deletion, archive flags, watch settings, time updates or setup-wizard completion commands are sent. Initial vendor onboarding may still be needed. The browser and OS manage Bluetooth bonding.
 - Connection diagnostics → Check newer file protocol requests the first File Access page without excluding synced files. It reports counts only and leaves archive flags alone. A timeout closes the connection.
 - Reliable Multi-Link, full protobuf file sync, calendar scheduling, chained FIT files, ANT+, USB watch transfer and background sync are outside this prototype. A watch requiring newer sync may report an empty or incomplete directory. Stock iOS Safari lacks Web Bluetooth.
@@ -56,3 +57,7 @@ Upstream notices for the adapted code include
 - Copyright (C) 2024-2026 Daniele Gobbetti, beautiful_orca, Thomas Kuehne
 
 This software is provided without warranty. See LICENSE for the full terms.
+
+## Workout transfer test
+
+The included gp-test.fit was generated with Garmin FIT SDK 21.223.0. It contains a running workout named GP Test 1min with one 60-second step and an open target. Save it locally, select the file and tap Send to watch. Check for the name and duration under Training → My Workouts. The 920XT advertised activity and monitoring types only during the directory handshake. The user confirmed a successful GP Test 1min upload over BLE on the 920XT despite that limited file type list.

@@ -4,7 +4,7 @@
 import { bytes, check, crc, Decoder, frame, int, short, u16, u32, validateFit, activities, activityHeader, } from './wire.js';
 import { listRequest, describeList } from './history.js';
 const PROTO = 5043, REPLY = 5044;
-const STATUS = 5000, GET = 5002, DATA = 5004, INFO = 5024, EVENT = 5030, TYPES = 5031, CONFIG = 5050, AUTH = 5101;
+const STATUS = 5000, GET = 5002, PUT = 5003, DATA = 5004, CREATE = 5005, INFO = 5024, EVENT = 5030, TYPES = 5031, CONFIG = 5050, AUTH = 5101;
 const string = (s) => bytes(s.length, new TextEncoder().encode(s));
 const control = (command, service) => bytes(0, command, u32(2), u32(0), u16(service), 0);
 class MissingIndex extends Error {
@@ -171,7 +171,7 @@ export class Garmin {
                 }
                 if (original === CONFIG)
                     check(b[2] === 0, 'Host configuration rejected');
-                if (![TYPES, 5007, GET, DATA].includes(original))
+                if (![TYPES, 5007, CREATE, GET, PUT, DATA].includes(original))
                     return;
             }
             check(this.inbox.length < 32, 'Unexpected transfer backlog');
@@ -409,5 +409,29 @@ export class Garmin {
         const data = await this.get(index, progress);
         validateFit(data, 4);
         return data;
+    }
+    async upload(file, progress) {
+        validateFit(file, 5);
+        check(this.maxPacket > 13, 'Unsupported GFDI packet size');
+        this.log('Creating workout file 128/5, ' + file.length + ' bytes');
+        const created = await this.request(CREATE, bytes(u32(file.length), 128, 5, u16(0), 0, 0, u16(65535), u16(0), crypto.getRandomValues(new Uint8Array(8))));
+        check(short(created) > 0 && created[2] === 128 && created[3] === 5, 'Invalid workout slot');
+        this.log('Workout slot ' + short(created));
+        const ready = await this.request(PUT, bytes(u16(short(created)), u32(file.length), u32(0), u16(0)));
+        check(int(ready) === 0 && short(ready, 8) === 0, 'Cannot resume an existing upload');
+        let sum = 0, pos = 0;
+        while (pos < file.length) {
+            const chunk = file.subarray(pos, pos + this.maxPacket - 13);
+            sum = crc(chunk, sum);
+            const reply = await this.request(DATA, bytes(0, u16(sum), u32(pos), chunk));
+            pos += chunk.length;
+            this.log('Workout acknowledged ' + int(reply) + ' of ' + file.length + ' bytes');
+            check(int(reply) === pos, 'Wrong workout acknowledgement offset');
+            progress(pos, file.length);
+        }
+        this.send(EVENT, bytes(0, 0));
+        await this.writes;
+        if (this.stopped)
+            throw this.stopped;
     }
 }

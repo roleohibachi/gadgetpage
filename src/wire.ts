@@ -96,7 +96,7 @@ export function activities(directory: Uint8Array) {
 }
 
 // FIT file_id must be the first data message. Locate its type by field number.
-export function validateFit(b: Uint8Array, kind: 4) {
+export function validateFit(b: Uint8Array, kind: 4 | 5) {
   const h = b[0]
   check(
     (h === 12 || h === 14) &&
@@ -127,7 +127,7 @@ export function activityHeader(b: Uint8Array) {
   const date = readIdentity(b.subarray(0, size - 2), 4)
   return { size, date }
 }
-function readIdentity(b: Uint8Array, kind: 4) {
+function readIdentity(b: Uint8Array, kind: 4 | 5) {
   const h = b[0]
   let i = h
   const defs = new Map<
@@ -153,7 +153,7 @@ function readIdentity(b: Uint8Array, kind: 4) {
         time = -1,
         length = 0
       for (let j = 0; j < count; j++, i += 3) {
-        if (b[i] === 0 && b[i + 1] === 1 && b[i + 2] === 0) offset = length
+        if (b[i] === 0 && b[i + 1] === 1 && [0, 2].includes(b[i + 2])) offset = length
         if (b[i] === 4 && b[i + 1] === 4) time = length
         length += b[i + 1]
       }
@@ -170,7 +170,7 @@ function readIdentity(b: Uint8Array, kind: 4) {
           d.offset >= 0 &&
           i + d.length <= b.length &&
           b[i + d.offset] === kind,
-        'Expected a FIT activity',
+        kind === 5 ? 'Expected a FIT workout' : 'Expected a FIT activity',
       )
       const stamp = d.time < 0 ? 0 : view(b).getUint32(i + d.time, d.little)
       return stamp && stamp !== 0xffffffff

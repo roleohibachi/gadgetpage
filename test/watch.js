@@ -19,6 +19,7 @@ export function fit(kind) {
 export function watch(multi = false, fault = '') {
   const decoder = new Decoder(),
     activity = fit(4),
+    uploaded = [],
     commands = [],
     lengths = []
   const directory = bytes(
@@ -69,7 +70,7 @@ export function watch(multi = false, fault = '') {
         throw Error('Invalid file filter')
       reply(0)
     }
-    if (id === 5031) reply(2, 128, 4, 0, 128, 32, 0)
+    if (id === 5031) reply(2, 128, 4, 0, 128, 5, 0)
     if (id === 5002) {
       if (!commands.includes(5007)) throw Error('Missing file filter')
       if (fault === 'stall') return
@@ -121,10 +122,27 @@ export function watch(multi = false, fault = '') {
         }
         if (limit && fault !== 'ignored') file = file.slice(0, limit)
       }
-
+      
       offset = sum = 0
       reply(0, u32(file.length))
       chunk()
+    }
+    if (id === 5005) {
+      if (fault === 'full') return reply(2, u16(0), 128, 5, u16(0))
+      if (b[4] !== 128 || b[5] !== 5 || b.length !== 22)
+        throw Error('Invalid create')
+      reply(0, u16(22), 128, 5, u16(1))
+    }
+    if (id === 5003) {
+      if (short(b) !== 22) throw Error('Wrong index')
+      reply(0, u32(0), u32(4096), u16(0))
+    }
+    if (id === 5004) {
+      if (int(b, 3) !== uploaded.length || b.length > 26)
+        throw Error('Invalid offset or chunk')
+      uploaded.push(...b.subarray(7))
+      if (crc(uploaded) !== short(b, 1)) throw Error('Bad running CRC')
+      reply(0, u32(uploaded.length + Number(fault === 'wrong-offset')))
     }
   }
   let writing = false
@@ -168,5 +186,5 @@ export function watch(multi = false, fault = '') {
       },
     ],
   }
-  return { device, commands, lengths }
+  return { device, commands, lengths, uploaded }
 }

@@ -35,7 +35,8 @@ a {
   color: #086e63;
 }
 header span,
-footer {
+footer,
+#filename {
   color: #516568;
   font-size: 14px;
 }
@@ -94,6 +95,7 @@ p {
   color: #def1ee;
 }
 button,
+label,
 #save {
   display: inline-block;
   background: #086e63;
@@ -116,9 +118,24 @@ button:disabled {
   color: #112e36;
   background: #a1efcb;
 }
+label {
+  background: #e3f5ed;
+  color: #075348;
+  position: relative;
+}
+label:focus-within {
+  outline: 2px solid;
+}
+input[type="file"] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
 .panels {
   display: grid;
-  grid-template-columns: 1fr;
+  grid-template-columns: 1fr 1fr;
   gap: 16px;
   margin: 16px 0;
 }
