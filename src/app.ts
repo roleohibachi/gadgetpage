@@ -159,6 +159,7 @@ window.addEventListener('pagehide', () => close('Session closed.'))
 async function transfer(
   title: string,
   run: (p: (n: number, total: number) => void) => Promise<string>,
+  scanning = false,
 ) {
   const current = link
   if (!current || !ready || busy) return
@@ -166,7 +167,6 @@ async function transfer(
   render()
   progress.hidden = false
   progress.removeAttribute('value')
-  const scanning = title.startsWith('Checking up to')
   const start = performance.now()
   let count = 0
   status.textContent = title + '…'
@@ -177,7 +177,9 @@ async function transfer(
       count = n
       progress.max = total
       progress.value = n
-      status.textContent = title + ' · ' + Math.floor((100 * n) / total) + '%'
+      status.textContent = scanning
+        ? 'Searching for ' + titles[mode()] + ' · checked ' + n + ' of up to ' + total
+        : title + ' · ' + Math.floor((100 * n) / total) + '%'
     })
     if (link !== current || ending) return
     const elapsed = performance.now() - start
@@ -265,33 +267,24 @@ function show(items: { kind?: DownloadKind; index: number; size: number; date: D
   }
 }
 button('older').onclick = () => scan(cursor)
-function scan(start?: number) {
-  return transfer('Checking up to five earlier files', async (p) => {
-    const { recent, found, next } = await link!.protocol!.older(p, start, mode())
+list.onclick = () => scan(undefined, true)
+function scan(start?: number, initial = false) {
+  const title = (initial ? 'Listing ' : 'Searching earlier files for ') + titles[mode()]
+  return transfer(title, async (p) => {
+    if (initial) entries.replaceChildren()
+    const { recent, found, next } = await link!.protocol!.older(p, start, mode(), initial)
     cursor = next
     show(recent)
     show(found)
+    if (initial && recent.length)
+      return recent.length + (recent.length === 1 ? ' FIT file available.' : ' FIT files available.')
+    const result = found.length === 1 ? '1 matching file found. ' :
+      found.length ? found.length + ' matching files found. ' : 'No matches in this search. '
     if (next === undefined)
-      return 'No FIT index to start from. Choose a starting index in Diagnostics.'
-    return (
-      found.length +
-      (found.length === 1 ? ' matching file found. ' : ' matching files found. ') +
-      (next
-        ? 'Tap List older for the next five indices.'
-        : 'Reached the first index.')
-    )
-  })
+      return result + 'Choose a starting index in Diagnostics to search further.'
+    return result + (next ? 'Tap List older to continue.' : 'Reached the first index.')
+  }, true)
 }
-list.onclick = () =>
-  transfer('Listing ' + titles[mode()], async (p) => {
-    cursor = undefined
-    entries.replaceChildren()
-    const items = await link!.protocol!.list(p, mode())
-    show(items)
-    return items.length
-      ? items.length + (items.length === 1 ? ' FIT file available.' : ' FIT files available.')
-      : 'The watch listed no ' + titles[mode()] + ' over Bluetooth.'
-  })
 function clearSelection() {
   file.value = coords.value = pointName.value = ''
   selected = undefined

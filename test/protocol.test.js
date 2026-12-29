@@ -363,3 +363,27 @@ test('scan checks the acknowledged slot and retries short waypoint headers', asy
   assert.deepEqual(await session.download(22, p, 8), data)
   link.close()
 })
+
+test('empty list skips empty groups, stops on matches and bounds unsuccessful searches', async () => {
+  mock = watch(true, 'hidden')
+  const link = new Link(() => {}, assert.fail)
+  await link.open(() => {})
+  const session = link.protocol
+  let checked = 0
+  const p = n => checked = n
+  const listed = await session.older(p, undefined, 4, true)
+  assert.equal(listed.recent.length, 1)
+  assert.equal(checked, 0)
+  const empty = await session.older(p, undefined, 5, true)
+  assert.equal(empty.found[0].index, 44)
+  assert.equal(checked, 5)
+  const gap = await session.older(p, 51, 5)
+  assert.equal(checked, 10)
+  assert.equal(gap.found[0].index, 44)
+  assert.equal(gap.next, 40)
+  const none = await session.older(p, gap.next, 5)
+  assert.equal(checked, 20)
+  assert.equal(none.next, 20)
+  assert.equal(none.found.length, 0)
+  link.close()
+})

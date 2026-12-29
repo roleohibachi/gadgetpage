@@ -359,26 +359,30 @@ export class Garmin {
       }
     }
   }
-  async older(progress: Progress, start?: number, mode: Mode = 4) {
+  async older(progress: Progress, start?: number, mode: Mode = 4, initial = false) {
     const recent = await this.list(() => {}, mode)
+    if (initial && recent.length) return { recent, found: [], next: undefined }
     const anchor = recent.reduce((min, item) => Math.min(min, item.index), 65536)
     // Index zero is the directory. When this type is absent, also look just
     // above the last visible FIT index for recently imported, unlisted files.
     const first = start ?? (anchor !== 65536 ? anchor - 1 :
       this.highestFit ? Math.min(65535, this.highestFit + 4) : undefined)
-    const indices = new Set<number>()
-    const slot = this.lastUpload.get(mode)
-    if (start === undefined && slot && !this.listed.has(slot)) indices.add(slot)
+    const slot = start === undefined ? this.lastUpload.get(mode) : undefined
     if (first !== undefined)
       check(Number.isInteger(first) && first >= 0 && first <= 65535, 'Invalid index')
     let next = first
-    while (next && indices.size < 5) {
-      if (!this.listed.has(next)) indices.add(next)
-      next--
-    }
     const found = []
+    const limit = 20
     let count = 0
-    for (const index of indices) {
+    let pending = slot
+    while (pending || next) {
+      const index = pending ?? next!
+      if (pending) pending = undefined
+      else {
+        next = index - 1
+        if (index === slot) continue
+      }
+      if (this.listed.has(index)) continue
       this.log('Requesting header #' + index)
       let data: Uint8Array | undefined
       try {
@@ -396,7 +400,9 @@ export class Garmin {
           this.log('Skipped #' + index + ' ' + (e as Error).message)
         }
       }
-      progress(++count, indices.size)
+      progress(++count, limit)
+      // Finish a group of five to include nearby matches without another tap.
+      if (count === limit || (found.length && count % 5 === 0)) break
     }
     return { recent, found, next }
   }
