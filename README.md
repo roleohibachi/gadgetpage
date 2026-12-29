@@ -43,9 +43,9 @@ Use Node 18 or later. Run npm install and npm test to rebuild js/ and run the in
 
 ## License and source
 
-GadgetPage is distributed under AGPL-3.0-or-later. See LICENSE. This directory includes the corresponding TypeScript source, tests, package.json and tsconfig.json. Keep them available alongside the compiled page when distributing or hosting it.
+GadgetPage is distributed under AGPL-3.0-or-later. See [LICENSE](LICENSE). Get the [complete source and build instructions](https://github.com/roleohibachi/gadgetpage) or [download the source archive](https://github.com/roleohibachi/gadgetpage/archive/refs/heads/main.zip). This directory includes the corresponding TypeScript source, tests, package.json and tsconfig.json. Keep them available alongside the compiled page when distributing or hosting it.
 
-The TypeScript port adapts the Garmin protocol implementation in Gadgetbridge, including GarminSupport, CommunicatorV1/V2, CobsCoDec, ChecksumCalculator, FileTransferHandler and Garmin message classes.
+Modified 2026-12-29. GadgetPage ports the Android code to browser TypeScript, adds direct reads of historical FIT files and provides offline caching. The TypeScript port adapts the Garmin protocol implementation in Gadgetbridge, including GarminSupport, CommunicatorV1/V2, CobsCoDec, ChecksumCalculator, FileTransferHandler and Garmin message classes.
 
 https://codeberg.org/Freeyourgadget/Gadgetbridge/src/branch/master/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/garmin
 
@@ -55,6 +55,10 @@ Upstream notices for the adapted code include
 - Copyright (C) 2024-2026 Daniele Gobbetti, José Rebelo, kuhy, Thomas Kuehne
 - Copyright (C) 2024-2026 Daniele Gobbetti, Vadim Radu, Thomas Kuehne
 - Copyright (C) 2024-2026 Daniele Gobbetti, beautiful_orca, Thomas Kuehne
+- Copyright (C) 2024-2026 Daniele Gobbetti, José Rebelo, Thomas Kuehne
+- Copyright (C) 2024-2026 Daniele Gobbetti, Thomas Kuehne
+- Copyright (C) 2024-2026 José Rebelo, Thomas Kuehne
+- Copyright (C) 2026 Thomas Kuehne
 
 This software is provided without warranty. See LICENSE for the full terms.
 
