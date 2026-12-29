@@ -253,3 +253,31 @@ if (!bluetooth)
         : 'Bluetooth needs HTTPS or localhost.';
 log(status.textContent);
 render();
+async function enableOffline() {
+    const offline = el('offline');
+    if (!('serviceWorker' in navigator)) {
+        offline.textContent = 'Offline storage unavailable';
+        return;
+    }
+    try {
+        const registration = await navigator.serviceWorker.register('./sw.js', {
+            updateViaCache: 'none',
+        });
+        const installing = registration.installing;
+        if (installing) {
+            installing.addEventListener('statechange', () => {
+                if (installing.state === 'redundant' && !registration.active)
+                    offline.textContent = 'Offline setup failed. Reload while online.';
+                if (installing.state === 'installed' && registration.active)
+                    offline.textContent = 'Update ready. Close all GadgetPage tabs and reopen.';
+            });
+        }
+        await navigator.serviceWorker.ready;
+        if (!registration.waiting)
+            offline.textContent = 'Available offline';
+    }
+    catch {
+        offline.textContent = 'Offline setup failed. Reload while online.';
+    }
+}
+void enableOffline();

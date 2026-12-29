@@ -4,7 +4,7 @@ Experimental, foreground-only Garmin transfers over Web Bluetooth. Target device
 
 ## Run the page
 
-Serve this directory over HTTPS, including the TypeScript source and license. The browser-ready JavaScript is included. No runtime dependencies, backend, installation, analytics or service worker are needed. Opening index.html directly from disk is unreliable because it uses JavaScript modules.
+Serve this directory over HTTPS, including the TypeScript source and license. The browser-ready JavaScript is included. Open [GadgetPage](https://roleohibachi.github.io/gadgetpage/) once while online and wait for **Available offline**. Bookmark the page or add it to your home screen. The service worker caches the page, scripts, styles, help, license and test workout. Clearing site data or browser storage eviction requires another online visit. Close all GadgetPage tabs and reopen to activate a waiting update. Opening index.html directly from disk is unreliable because it uses JavaScript modules.
 
 For local testing with an Android phone connected by USB and authorized for ADB, run these commands from the project directory.
 
@@ -39,7 +39,7 @@ Keep the tab visible and the screen awake. Cancel or disconnect ends the app ses
 
 ## Development
 
-Use Node 18 or later. Run npm install and npm test to rebuild js/ and run the in-memory peripheral tests. Run npm run build after changes to src/. The simulated GATT server in test/watch.js exercises both transports, but shares framing code with the client. Only hardware tests can confirm interoperability.
+Use Node 18 or later. Run npm install and npm test to rebuild js/ and run the in-memory peripheral tests. Run npm run build after editing any cached asset and commit js/ and sw.js. The build hashes the files to version the offline cache. The simulated GATT server in test/watch.js exercises both transports, but shares framing code with the client. Only hardware tests can confirm interoperability.
 
 ## License and source
 

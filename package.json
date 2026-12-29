@@ -4,8 +4,8 @@
   "type": "module",
   "license": "AGPL-3.0-or-later",
   "scripts": {
-    "build": "tsc",
-    "test": "tsc && node --test test/*.test.js"
+    "build": "tsc && node build-worker.mjs",
+    "test": "npm run build && node --test test/*.test.js"
   },
   "devDependencies": {
     "typescript": "5.8.3"
