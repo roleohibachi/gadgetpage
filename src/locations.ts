@@ -2,7 +2,7 @@
 import { bytes, check, crc, u16, u32, validateFit, view } from './wire.js'
 import { shortName } from './course.js'
 
-type Location = { name: string; lat: number; lon: number; elevation?: number }
+export type Location = { name: string; lat: number; lon: number; elevation?: number }
 const scale = 2 ** 31 / 180
 const limit = 1000
 
@@ -97,8 +97,25 @@ export function readLocations(data: Uint8Array) {
       }
       i += n
     }
+    check(Math.abs(point.lat) <= 90 && Math.abs(point.lon) <= 180, 'Invalid waypoint coordinates.')
     points.push(point)
     check(points.length <= limit, 'Choose up to 1,000 locations.')
   }
   return points
+}
+
+export function waypointGpx(points: Location[]) {
+  const rows = points.map(({name, lat, lon, elevation}) => {
+    const text = name.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, '')
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    const ele = elevation === undefined ? '' : '<ele>' + elevation.toFixed(1) + '</ele>'
+    // Fixed decimals avoid scientific notation and preserve FIT semicircle precision.
+    return '  <wpt lat="' + lat.toFixed(9) + '" lon="' + lon.toFixed(9) + '">' +
+      ele + '<name>' + text + '</name></wpt>'
+  })
+  return new TextEncoder().encode([
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<gpx version="1.1" creator="GadgetPage" xmlns="http://www.topografix.com/GPX/1/1">',
+    ...rows, '</gpx>', '',
+  ].join('\n'))
 }

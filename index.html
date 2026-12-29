@@ -71,6 +71,14 @@
         <h2>Download from watch</h2>
         <p id="download-help">Save original FIT files from your watch.</p>
         <button id="list" disabled>List activities</button>
+        <div id="waypoint-tools" class="tools" hidden>
+          <label class="what" for="waypoint-format">Format</label>
+          <select id="waypoint-format">
+            <option value="fit">FIT</option>
+            <option value="gpx">GPX</option>
+          </select>
+          <button id="download-all">Download all</button>
+        </div>
         <div id="entries"></div>
         <button id="older" disabled>List older</button>
         <button id="all" hidden disabled>List all (slow)</button>

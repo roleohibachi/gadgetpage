@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { bluetooth, Link, recentWatches, forgetWatch, type Device } from './ble.js'
 import { build } from './build.js'
-import { coordinates, locations, readLocations } from './locations.js'
+import { coordinates, locations, readLocations, waypointGpx, type Location } from './locations.js'
 import { convertGpx, waypoints } from './course.js'
 import { validateFit, type DownloadKind, type Mode } from './wire.js'
 
@@ -11,7 +11,7 @@ const connect = button('connect'),
   cancel = button('cancel'),
   list = button('list'),
   upload = button('upload')
-const titles = { 4: 'activities', 5: 'workouts', 6: 'courses', 8: 'waypoint files', 32: 'monitoring files' }
+const titles = { 4: 'activities', 5: 'workouts', 6: 'courses', 8: 'waypoints', 32: 'monitoring files' }
 const prefixes = { 4: 'activity', 5: 'workout', 6: 'course', 8: 'waypoints', 32: 'monitoring' }
 const mode = () => Number(kind.value) as Mode
 const coords = el('coords') as HTMLInputElement
@@ -60,6 +60,8 @@ function render() {
   upload.disabled = list.disabled || !selected
   coords.disabled = pointName.disabled = kind.disabled = busy
   file.disabled = busy
+  button('download-all').disabled = list.disabled
+  waypointFormat.disabled = busy
   entries
     .querySelectorAll('button')
     .forEach((b) => (b.disabled = list.disabled))
@@ -73,7 +75,7 @@ function close(message: string) {
   resetSearch()
   old?.close()
   ready = busy = false
-  entries.replaceChildren()
+  clearEntries()
   el('state').textContent = 'Disconnected'
   el('watch').textContent = 'Connect your watch'
   status.textContent = message
@@ -212,7 +214,7 @@ function offer(data: Uint8Array, name: string) {
   if (save.hasAttribute('href')) URL.revokeObjectURL(save.href)
   save.download = name
   save.href = URL.createObjectURL(
-    new Blob([data], { type: 'application/octet-stream' }),
+    new Blob([data], { type: name.endsWith('.gpx') ? 'application/gpx+xml' : 'application/octet-stream' }),
   )
   save.textContent = 'Save ' + name
   save.hidden = false
@@ -238,6 +240,76 @@ button('previous').onclick = () => {
       ' bytes). Check the recording date in a FIT reader.'
     )
   })
+}
+const waypointFormat = el('waypoint-format') as HTMLSelectElement
+const waypointFiles = new Map<number, { data: Uint8Array; points: Location[] }>()
+function clearEntries() {
+  waypointFiles.clear()
+  entries.replaceChildren()
+  el('waypoint-tools').hidden = true
+  save.hidden = true
+}
+function exportPoints(points: Location[], filename: string, original?: Uint8Array) {
+  try {
+    const format = waypointFormat.value
+    const data = format === 'gpx' ? waypointGpx(points) : original ?? locations(points).data
+    offer(data, filename + '.' + format)
+  } catch (e) {
+    status.textContent = (e as Error).message
+  }
+}
+waypointFormat.onchange = () => { save.hidden = true }
+button('download-all').onclick = () => {
+  const files = Array.from(waypointFiles.values())
+  exportPoints(files.flatMap(f => f.points), 'waypoints', files.length === 1 ? files[0].data : undefined)
+}
+async function loadWaypoints(items: { index: number }[]) {
+  const current = link!
+  for (const {index} of items) {
+    if (waypointFiles.has(index) || entries.querySelector('[data-raw="' + index + '"]')) continue
+    const data = await current.protocol!.download(index, (n, total) => {
+      if (current !== link || ending) return
+      progress.max = total
+      progress.value = n
+      status.textContent = 'Reading waypoints… ' + Math.floor(100 * n / total) + '%'
+    }, 8)
+    if (current !== link || ending) return
+    let points: Location[]
+    try {
+      points = readLocations(data)
+    } catch {
+      // Keep the original accessible even when a watch uses unfamiliar records.
+      const raw = document.createElement('button')
+      raw.dataset.raw = String(index)
+      raw.textContent = 'Save unsupported FIT #' + index
+      raw.onclick = () => offer(data, 'waypoints-' + index + '.fit')
+      entries.append(raw)
+      continue
+    }
+    waypointFiles.set(index, { data, points })
+    log('Read ' + points.length + ' waypoints from #' + index)
+    for (const [i, point] of points.entries()) {
+      const row = document.createElement('div')
+      row.className = 'entry'
+      row.dataset.index = String(index)
+      const label = document.createElement('div')
+      label.className = 'point'
+      const name = point.name || 'Point ' + (i + 1)
+      label.textContent = name
+      const position = document.createElement('small')
+      position.textContent = point.lat.toFixed(6) + ', ' + point.lon.toFixed(6)
+      label.append(position)
+      const get = document.createElement('button')
+      get.textContent = 'Download'
+      get.setAttribute('aria-label', 'Download ' + name)
+      get.onclick = () => exportPoints([point], 'waypoint-' + name.replace(/[^\p{L}\p{N} _-]/gu, '_'))
+      row.append(label, get)
+      entries.append(row)
+    }
+  }
+  const count = entries.querySelectorAll('.point').length
+  el('waypoint-tools').hidden = count === 0
+  return count
 }
 function show(items: { kind?: DownloadKind; index: number; size: number; date: Date | null }[]) {
   for (const item of items) {
@@ -281,13 +353,22 @@ function scan(start?: number, action: 'initial' | 'older' | 'all' | 'manual' = '
   const title = (initial ? 'Listing ' : 'Searching earlier files for ') + titles[mode()]
   return transfer(title, async (p) => {
     if (initial || action === 'manual') resetSearch()
-    if (initial) entries.replaceChildren()
+    if (initial) clearEntries()
     const { recent, found, next, remaining } = await link!.protocol!.older(p, start, mode(), action, checked)
     cursor = next
     button('all').hidden = action !== 'older' || !remaining
     button('all').textContent = remaining > 100 ? 'List all (slow)' : 'List all'
-    show(recent)
-    show(found)
+    if (mode() === 8) {
+      const count = await loadWaypoints([...recent, ...found])
+      if (count && entries.querySelector('[data-raw]'))
+        return 'Download all includes decoded points only. Save unsupported files separately.'
+      if (count) return count + (count === 1 ? ' waypoint available.' : ' waypoints available.')
+      if (entries.childElementCount) return 'Unable to split the file. Save the original FIT instead.'
+      if (waypointFiles.size) return 'The saved locations file is empty.'
+    } else {
+      show(recent)
+      show(found)
+    }
     if (initial && recent.length)
       return recent.length + (recent.length === 1 ? ' FIT file available.' : ' FIT files available.')
     const result = found.length === 1 ? '1 matching file found. ' :
@@ -308,8 +389,7 @@ function clearSelection() {
 }
 function updateKind() {
   resetSearch()
-  entries.replaceChildren()
-  save.hidden = true
+  clearEntries()
   const type = mode()
   el('send').hidden = type === 4 || type === 32
   startIndex.value = ''
@@ -318,7 +398,9 @@ function updateKind() {
   startIndex.max = type === 4 ? '65534' : '65535'
   button('previous').textContent = type === 4 ? 'Try earlier indices' : 'Scan from index'
   list.textContent = 'List ' + titles[type]
-  el('download-help').textContent = type === 4
+  el('download-help').textContent = type === 8
+    ? 'Save one point or all listed points. Recent changes may only appear after a USB connection.'
+    : type === 4
     ? 'Save original FIT files from your watch.'
     : 'Save original FIT files. Some watches only list new or unsynced files.'
 
@@ -391,7 +473,10 @@ upload.onclick = () => {
     uploadInProgress = false
     resetSearch()
     clearSelection()
-    if (type === 8) return 'Watch acknowledged the file. Check Saved Locations.'
+    if (type === 8) {
+      clearEntries()
+      return 'Watch acknowledged the file. Check Saved Locations.'
+    }
     return type === 6
       ? 'Watch acknowledged the course. Check its Courses menu.'
       : 'Watch acknowledged the workout. Check its workout list.'

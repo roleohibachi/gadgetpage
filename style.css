@@ -209,8 +209,8 @@ footer {
 #recent .forget { background:transparent; color:white; text-decoration:underline }
 .tools { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-top:14px }
 .tools button, .earlier button { font-size:14px; padding:10px 12px }
-.earlier .what { margin:0; font-size:14px }
-#sample { padding:8px; max-width:100%; font:inherit; color:inherit; background:white; border:1px solid #829894; border-radius:8px }
+.earlier .what, .tools .what { margin:0; font-size:14px }
+#sample, #waypoint-format { padding:8px; max-width:100%; font:inherit; color:inherit; background:white; border:1px solid #829894; border-radius:8px }
 #log:empty { display:none }
 
 .what {
@@ -233,3 +233,7 @@ footer {
   border-radius: 8px;
 }
 #format { margin-top: 12px }
+
+.entry .point { min-width:0; overflow-wrap:anywhere; flex:1 1 145px }
+.point small { display:block; color:#516568; font-size:13px }
+#save { max-width:100%; overflow-wrap:anywhere }

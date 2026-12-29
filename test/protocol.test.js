@@ -271,7 +271,7 @@ test('cancel mid-block drains one frame, releases notifications and reconnects t
   await next.disconnect()
 })
 
-import { coordinates, locations, readLocations } from '../js/locations.js'
+import { coordinates, locations, readLocations, waypointGpx } from '../js/locations.js'
 
 test('monitoring listings and chained FIT downloads stay separate from activities', async () => {
   mock = watch(true, 'monitor')
@@ -420,4 +420,18 @@ test('list all fills gaps above the cursor and visits each unlisted index once',
   assert.ok(checked.has(1) && checked.has(40) && checked.has(46))
   assert.ok(!checked.has(42))
   link.close()
+})
+
+test('waypoint GPX exports one or all, escapes names and preserves small coordinates', () => {
+  const points = [
+    {name: 'A & <B>', lat: -0.000000084, lon: 1, elevation: -8.2},
+    {name: 'Café', lat: 2, lon: -3},
+  ]
+  const xml = selection => new TextDecoder().decode(waypointGpx(selection))
+  assert.match(xml(points), /lat="-0.000000084".*<ele>-8.2<\/ele><name>A &amp; &lt;B&gt;<\/name>/)
+  assert.equal(xml(points).match(/<wpt /g).length, 2)
+  assert.doesNotMatch(xml(points.slice(1)), /<ele>|&amp;/)
+  assert.match(xml(points.slice(1)), /<name>Café<\/name>/)
+  const decoded = readLocations(locations(points).data)
+  assert.deepEqual(readLocations(locations([decoded[1]]).data), [decoded[1]])
 })
