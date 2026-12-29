@@ -220,7 +220,10 @@ footer {
   color: inherit;
   margin: 14px 0 6px;
 }
-#kind {
+.mode { display:flex; align-items:center; gap:14px; margin-top:16px }
+.mode .what { margin:0 }
+.panels:has(#send[hidden]) { grid-template-columns: 1fr }
+#kind, #manual input {
   width: 100%;
   padding: 10px;
   font: inherit;

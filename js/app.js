@@ -1,10 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { bluetooth, Link, recentWatches, forgetWatch } from './ble.js';
-import { convertGpx } from './course.js';
+import { build } from './build.js';
+import { coordinates, locations, readLocations } from './locations.js';
+import { convertGpx, waypoints } from './course.js';
 import { validateFit } from './wire.js';
 const el = (id) => document.getElementById(id);
 const button = (id) => el(id);
 const connect = button('connect'), cancel = button('cancel'), list = button('list'), upload = button('upload');
+const titles = { 4: 'activities', 5: 'workouts', 6: 'courses', 8: 'waypoint files', 32: 'monitoring files' };
+const prefixes = { 4: 'activity', 5: 'workout', 6: 'course', 8: 'waypoints', 32: 'monitoring' };
+const mode = () => Number(kind.value);
+const coords = el('coords');
+const pointName = el('point-name');
 const kind = el('kind'), file = el('file'), save = el('save');
 const progress = document.querySelector('progress'), status = el('status'), entries = el('entries');
 let link, busy = false, ready = false, selected;
@@ -13,11 +20,12 @@ let uploadInProgress = false;
 let cursor;
 const recent = el('recent');
 const startIndex = el('start-index');
-const lines = [];
+el('build').textContent = 'Build ' + build;
+const lines = ['GadgetPage build ' + build];
 function log(message) {
     lines.push(new Date().toISOString() + ' ' + message);
     if (lines.length > 600)
-        lines.shift();
+        lines.splice(1, 1);
     el('log').textContent = lines.join('\n');
     el('log').scrollTop = el('log').scrollHeight;
 }
@@ -33,7 +41,7 @@ function render() {
     button('older').disabled = list.disabled || cursor === 0;
     button('previous').disabled = list.disabled;
     upload.disabled = list.disabled || !selected;
-    kind.disabled = busy;
+    coords.disabled = pointName.disabled = kind.disabled = busy;
     file.disabled = busy;
     entries
         .querySelectorAll('button')
@@ -222,17 +230,18 @@ function show(items) {
         if (entries.querySelector('[data-index="' + item.index + '"]'))
             continue;
         const row = document.createElement('div'), get = document.createElement('button');
+        const label = prefixes[mode()];
         row.dataset.index = String(item.index);
         row.className = 'entry';
         row.textContent =
-            (item.date?.toLocaleString() || 'Activity #' + item.index) +
+            (item.date?.toLocaleString() || label + ' #' + item.index) +
                 ' · ' +
                 Math.ceil(item.size / 1024) +
                 ' KB';
         get.textContent = 'Download';
-        get.onclick = () => transfer('Downloading activity', async (update) => {
-            const data = await link.protocol.download(item.index, update);
-            offer(data, 'activity-' +
+        get.onclick = () => transfer('Downloading ' + label, async (update) => {
+            const data = await link.protocol.download(item.index, update, item.kind);
+            offer(data, label + '-' +
                 (item.date?.toISOString().slice(0, 10) || 'undated') +
                 '-' +
                 item.index +
@@ -256,32 +265,59 @@ button('older').onclick = () => transfer('Checking up to five earlier files', as
             ? 'Tap List older for the next five indices.'
             : 'Reached the first index.'));
 });
-list.onclick = () => transfer('Reading directory', async (p) => {
+list.onclick = () => transfer('Listing ' + titles[mode()], async (p) => {
     cursor = undefined;
     entries.replaceChildren();
-    const items = await link.protocol.list(p);
+    const items = await link.protocol.list(p, mode());
     show(items);
     return items.length
-        ? items.length + ' recorded activities available.'
-        : 'No activities in the legacy directory.';
+        ? items.length + (items.length === 1 ? ' FIT file available.' : ' FIT files available.')
+        : 'The watch listed no ' + titles[mode()] + ' over Bluetooth.';
 });
 function clearSelection() {
-    file.value = '';
+    file.value = coords.value = pointName.value = '';
     selected = undefined;
     el('filename').textContent = 'No file selected';
     render();
 }
 function updateKind() {
-    file.accept = kind.value === '6' ? '.fit,.gpx' : '.fit';
+    cursor = undefined;
+    entries.replaceChildren();
+    save.hidden = true;
+    const type = mode();
+    el('send').hidden = type === 4 || type === 32;
+    button('older').hidden = el('earlier').hidden = type !== 4;
+    list.textContent = 'List ' + titles[type];
+    el('download-help').textContent = type === 4
+        ? 'Save original FIT files from your watch.'
+        : 'Save original FIT files. Some watches only list new or unsynced files.';
+    file.accept = kind.value === '5' ? '.fit' : '.fit,.gpx';
+    el('manual').hidden = el('location-help').hidden = kind.value !== '8';
     el('course-help').hidden = kind.value !== '6';
     el('workout-help').hidden = kind.value !== '5';
     clearSelection();
 }
 kind.onchange = updateKind;
 updateKind();
+coords.oninput = pointName.oninput = () => {
+    file.value = '';
+    selected = undefined;
+    try {
+        const result = locations([coordinates(coords.value, pointName.value)]);
+        selected = { data: result.data, kind: 8 };
+        el('filename').textContent = result.summary;
+    }
+    catch (e) {
+        el('filename').textContent = e.message;
+    }
+    render();
+};
 file.onchange = async () => {
+    coords.value = pointName.value = '';
     const chosen = file.files?.[0];
-    const type = kind.value === '6' ? 6 : 5;
+    const type = mode();
+    if (type === 4 || type === 32)
+        return;
     selected = undefined;
     el('filename').textContent = 'No file selected';
     render();
@@ -292,9 +328,17 @@ file.onchange = async () => {
             throw new Error('File exceeds 8 MiB limit');
         let data;
         let summary = chosen.name + ' · ' + chosen.size + ' B';
-        if (/\.gpx$/i.test(chosen.name)) {
+        if (type === 8) {
+            const points = /\.gpx$/i.test(chosen.name)
+                ? waypoints(await chosen.text())
+                : readLocations(new Uint8Array(await chosen.arrayBuffer()));
+            const result = locations(points);
+            data = result.data;
+            summary = result.summary;
+        }
+        else if (/\.gpx$/i.test(chosen.name)) {
             if (type !== 6)
-                throw new Error('Select Course to send a GPX file.');
+                throw new Error('Select Courses or Waypoints for GPX.');
             el('filename').textContent = 'Converting GPX…';
             const course = await convertGpx(await chosen.text(), chosen.name);
             data = course.data;
@@ -320,12 +364,14 @@ upload.onclick = () => {
     if (!selected)
         return;
     const { data, kind: type } = selected;
-    const name = type === 6 ? 'course' : 'workout';
+    const name = type === 8 ? 'saved locations' : type === 6 ? 'course' : 'workout';
     return transfer('Sending ' + name, async (p) => {
         uploadInProgress = true;
         await link.protocol.upload(data, p, type);
         uploadInProgress = false;
         clearSelection();
+        if (type === 8)
+            return 'Watch acknowledged the file. Check Saved Locations.';
         return type === 6
             ? 'Watch acknowledged the course. Check its Courses menu.'
             : 'Watch acknowledged the workout. Check its workout list.';

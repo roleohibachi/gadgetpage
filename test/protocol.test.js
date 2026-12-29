@@ -8,7 +8,7 @@ import {
   Decoder,
   frame,
   validateFit,
-  activities,
+  directoryFiles,
 } from '../js/wire.js'
 import { Garmin } from '../js/garmin.js'
 globalThis.crypto ??= webcrypto
@@ -41,7 +41,7 @@ test('FIT type, size and integrity checks', () => {
   file[16] ^= 1
   assert.throws(() => validateFit(file, 5), /CRC/)
   assert.throws(() => validateFit(file.slice(1), 5), /header/)
-  assert.throws(() => activities(bytes(0)), /directory/)
+  assert.throws(() => directoryFiles(bytes(0)), /directory/)
 })
 for (const multi of [false, true])
   test('GATT session ' + (multi ? 'Multi-Link' : 'V1'), async () => {
@@ -269,4 +269,63 @@ test('cancel mid-block drains one frame, releases notifications and reconnects t
   await next.open(() => {}, mock.device)
   assert.equal((await next.protocol.list(() => {}))[0].index,42)
   await next.disconnect()
+})
+
+import { coordinates, locations, readLocations } from '../js/locations.js'
+
+test('monitoring listings and chained FIT downloads stay separate from activities', async () => {
+  mock = watch(true, 'monitor')
+  const link = new Link(() => {}, assert.fail)
+  await link.open(() => {})
+  const session = link.protocol
+  const p = () => {}
+  assert.deepEqual((await session.list(p)).map(item => item.index), [42])
+  const rows = await session.list(p, 32)
+  assert.deepEqual(rows.map(item => item.kind), [32,28,15])
+  for (const {index, kind} of rows)
+    assert.deepEqual(await session.download(index, p, kind), bytes(fit(kind), fit(kind)))
+  await assert.rejects(session.download(42, p, 32), /monitoring/)
+  link.close()
+})
+
+test('locations use slot 128/8 and preserve signed coordinates and elevation', async () => {
+  mock = watch(true, 'locations')
+  const link = new Link(() => {}, assert.fail)
+  await link.open(() => {})
+  const { data } = locations([coordinates(' -45, +90 ', 'South'), {name:'Hill', lat:0, lon:-180, elevation:42}])
+  assert.deepEqual(readLocations(data), [
+    {name:'South', lat:-45, lon:90}, {name:'Hill', lat:0, lon:-180, elevation:42}
+  ])
+  await assert.rejects(link.protocol.upload(fit(6), () => {}, 8), /locations/)
+  await link.protocol.upload(data, () => {}, 8)
+  assert.deepEqual(Uint8Array.from(mock.uploaded), data)
+  link.close()
+})
+
+test('location imports discard overwrite settings and reject invalid inputs', () => {
+  const { data } = locations([coordinates('0,0', '')])
+  const settings = data.indexOf(189, 54) + 6
+  assert.equal(data[settings], 2)
+  assert.equal(data[settings+1], 0)
+  data[settings+1] = 1
+  new DataView(data.buffer).setUint16(data.length-2, crc(data.slice(0,-2)), true)
+  assert.equal(locations(readLocations(data)).data[settings+1], 0)
+  for (const input of ['91,0', '2,-181', ' , ', '10,20,30', '0x1,1', 'NaN,0'])
+    assert.throws(() => locations([coordinates(input,'')]))
+  assert.throws(() => readLocations(fit(6)), /locations/)
+  assert.throws(() => locations(readLocations(fit(8))), /No saved/)
+})
+
+test('workout, course and waypoint downloads follow the selected mode', async () => {
+  mock = watch(true, 'files')
+  const link = new Link(() => {}, assert.fail)
+  await link.open(() => {})
+  const session = link.protocol
+  for (const mode of [5, 6, 8]) {
+    const rows = await session.list(() => {}, mode)
+    assert.equal(rows.length, 1)
+    assert.equal(rows[0].kind, mode)
+    assert.deepEqual(await session.download(rows[0].index, () => {}, mode), fit(mode))
+  }
+  link.close()
 })

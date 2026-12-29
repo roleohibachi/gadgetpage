@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Protocol adapted from Gadgetbridge GarminSupport, CommunicatorV1/V2,
 // FileTransferHandler and messages. See README.md for attribution.
-import { bytes, check, crc, Decoder, frame, int, short, u16, u32, validateFit, activities, activityHeader, } from './wire.js';
+import { bytes, check, crc, Decoder, frame, int, short, u16, u32, validateFit, directoryFiles, activityHeader, } from './wire.js';
 const STATUS = 5000, GET = 5002, PUT = 5003, DATA = 5004, CREATE = 5005, INFO = 5024, EVENT = 5030, TYPES = 5031, CONFIG = 5050, AUTH = 5101;
 const string = (s) => bytes(s.length, new TextEncoder().encode(s));
 const control = (command, service) => bytes(0, command, u32(2), u32(0), u16(service), 0);
@@ -368,7 +368,7 @@ export class Garmin {
             return { index, data };
         }
     }
-    async list(progress) {
+    async list(progress, mode = 4) {
         // Establish the legacy sync filter before requesting supported types and
         // the directory, following Gadgetbridge's synchronization sequence.
         await this.request(5007, bytes(0));
@@ -388,18 +388,25 @@ export class Garmin {
         this.listed.clear();
         for (let i = 0; i < directory.length; i += 16)
             this.listed.add(short(directory, i));
-        return activities(directory);
+        return directoryFiles(directory, mode);
     }
-    async download(index, progress) {
-        check(index > 0 && index <= 65535, 'Invalid activity index');
+    async download(index, progress, kind = 4) {
+        check(index > 0 && index <= 65535, 'Invalid file index');
         const data = await this.get(index, progress);
-        validateFit(data, 4);
+        // Monitoring files may contain multiple concatenated FIT streams.
+        let remaining = data;
+        do {
+            const length = ![15, 28, 32].includes(kind) || remaining.length < 12
+                ? remaining.length : remaining[0] + int(remaining, 4) + 2;
+            validateFit(remaining.subarray(0, length), kind);
+            remaining = remaining.subarray(length);
+        } while (remaining.length);
         return data;
     }
     async upload(file, progress, kind = 5) {
-        check(kind === 5 || kind === 6, 'Unsupported upload type');
+        check(kind === 5 || kind === 6 || kind === 8, 'Unsupported upload type');
         validateFit(file, kind);
-        const name = kind === 6 ? 'Course' : 'Workout';
+        const name = kind === 8 ? 'Locations' : kind === 6 ? 'Course' : 'Workout';
         check(this.maxPacket > 13, 'Unsupported GFDI packet size');
         this.log('Creating ' + name + ' file 128/' + kind + ', ' + file.length + ' bytes');
         const created = await this.request(CREATE, bytes(u32(file.length), 128, kind, u16(0), 0, 0, u16(65535), u16(0), crypto.getRandomValues(new Uint8Array(8))));

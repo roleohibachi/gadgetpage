@@ -74,15 +74,17 @@ export class Decoder {
         }
     }
 }
-export function activities(directory) {
+export function directoryFiles(directory, mode = 4) {
     check(directory.length % 16 === 0, 'Incomplete Garmin directory');
     const entries = [];
     for (let i = 0; i < directory.length; i += 16) {
         const index = short(directory, i);
-        if (index && directory[i + 2] === 128 && directory[i + 3] === 4) {
+        const kind = directory[i + 3];
+        if (index && directory[i + 2] === 128 &&
+            (mode === 32 ? [15, 28, 32].includes(kind) : kind === mode)) {
             const time = int(directory, i + 12);
             entries.push({
-                index,
+                index, kind: kind,
                 size: int(directory, i + 8),
                 date: time ? new Date((time + 631065600) * 1000) : null,
             });
@@ -145,7 +147,9 @@ function readIdentity(b, kind) {
                 d.offset >= 0 &&
                 i + d.length <= b.length &&
                 b[i + d.offset] === kind, kind === 6 ? 'Expected a FIT course' :
-                kind === 5 ? 'Expected a FIT workout' : 'Expected a FIT activity');
+                kind === 5 ? 'Expected a FIT workout' :
+                    kind === 8 ? 'Expected a FIT locations file' :
+                        kind === 4 ? 'Expected a FIT activity' : 'Expected a FIT monitoring file');
             const stamp = d.time < 0 ? 0 : view(b).getUint32(i + d.time, d.little);
             return stamp && stamp !== 0xffffffff
                 ? new Date((stamp + 631065600) * 1000)

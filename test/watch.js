@@ -30,7 +30,9 @@ export function watch(multi = false, fault = '') {
     u32(0),
     u32(activity.length),
     u32(100),
-    new Uint8Array(16),
+    ['monitor', 'files'].includes(fault) ? bytes(...(fault === 'monitor' ? [15,28,32] : [5,6,8]).map(kind =>
+      bytes(u16(100 + kind), 128, kind, u32(0), u32((fault === 'monitor' ? 2 : 1) * activity.length), u32(kind))
+    )) : new Uint8Array(16),
   )
   const device = new EventTarget(),
     rx = new EventTarget()
@@ -82,6 +84,11 @@ export function watch(multi = false, fault = '') {
         short(b) === 42 || (fault === 'history' && short(b) === 40)
           ? activity
           : directory
+      if (fault === 'files' && short(b) > 100) file = fit(short(b) - 100)
+      if (fault === 'monitor' && short(b) > 100) {
+        const stream = fit(short(b) - 100)
+        file = bytes(stream, stream)
+      }
       if (['headers', 'total', 'ignored'].includes(fault) && short(b) !== 0) {
         if (![41, 40, 39].includes(short(b))) return reply(1, u32(0))
         const payload = bytes(
@@ -131,7 +138,7 @@ export function watch(multi = false, fault = '') {
     }
     if (id === 5005) {
       if (fault === 'full') return reply(2, u16(0), 128, 5, u16(0))
-      if (b[4] !== 128 || b[5] !== (['course', 'wrong-type', 'slow'].includes(fault) ? 6 : 5) || b.length !== 22)
+      if (b[4] !== 128 || b[5] !== (fault === 'locations' ? 8 : ['course', 'wrong-type', 'slow'].includes(fault) ? 6 : 5) || b.length !== 22)
         throw Error('Invalid create')
       reply(0, u16(22), 128, fault === 'wrong-type' ? 5 : b[5], u16(1))
     }

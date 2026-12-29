@@ -43,17 +43,17 @@ function distance(a: Point, b: Point) {
   return 12742000 * Math.asin(Math.sqrt(Math.min(1, h)))
 }
 
-function courseName(raw: string) {
+export function shortName(raw: string) {
   let name = ''
   const encoder = new TextEncoder()
   for (const c of raw.trim().replace(/\s+/g, ' ')) {
     if (encoder.encode(name + c).length > 15) break
     name += c
   }
-  return name.trim() || 'GPX course'
+  return name.trim()
 }
 
-export async function convertGpx(xml: string, filename: string) {
+function parseGpx(xml: string) {
   check(!/<!DOCTYPE/i.test(xml), 'GPX documents with a DOCTYPE are unsupported')
   const doc = new DOMParser().parseFromString(xml, 'application/xml')
   const root = doc.documentElement
@@ -61,6 +61,19 @@ export async function convertGpx(xml: string, filename: string) {
     root.localName === 'gpx' && !doc.getElementsByTagName('parsererror').length,
     'Invalid GPX file',
   )
+  return root
+}
+
+export function waypoints(xml: string) {
+  const nodes = children(parseGpx(xml), 'wpt')
+  check(nodes.length, 'Choose GPX waypoints (wpt). For tracks or routes choose Courses.')
+  return nodes.map(node => ({
+    ...point(node), name: children(node, 'name')[0]?.textContent || '',
+  }))
+}
+
+export async function convertGpx(xml: string, filename: string) {
+  const root = parseGpx(xml)
   const tracks = children(root, 'trk')
   const paths = tracks.length ? tracks : children(root, 'rte')
   check(paths.length, 'Choose a GPX track or route with at least two points.')
@@ -89,7 +102,7 @@ export async function convertGpx(xml: string, filename: string) {
 
 export async function encodeCourse(points: Point[], rawName: string) {
   check(points.length >= 2, 'The course needs at least two points.')
-  const name = courseName(rawName)
+  const name = shortName(rawName) || 'GPX course'
   const start = Math.floor(Date.now() / 1000) * 1000
   let meters = 0
   // Use a constant 3 m/s for course timing, independent of the source recording.

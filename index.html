@@ -56,27 +56,39 @@
       <button id="connect">Connect watch</button>
       <button id="cancel" hidden>Disconnect</button>
     </section>
+    <div class="mode">
+      <label for="kind" class="what">Transfer</label>
+      <select id="kind">
+        <option value="4">Activities</option>
+        <option value="32">Daily monitoring</option>
+        <option value="5">Workout plans</option>
+        <option value="6">Courses</option>
+        <option value="8">Waypoints</option>
+      </select>
+    </div>
     <div class="panels">
       <section>
-        <h2>Recorded activities</h2>
-        <p>Save original FIT files from your watch.</p>
+        <h2>Download from watch</h2>
+        <p id="download-help">Save original FIT files from your watch.</p>
         <button id="list" disabled>List activities</button>
         <button id="older" disabled>List older</button>
         <div id="entries"></div>
         <a id="save" hidden>Save FIT file</a>
       </section>
-      <section>
+      <section id="send" hidden>
         <h2>Send to watch</h2>
-        <label for="kind" class="what">What to send</label>
-        <select id="kind" aria-describedby="format">
-          <option value="5">Workout plan</option>
-          <option value="6">Course</option>
-        </select>
         <p id="format">
           <span id="workout-help">Choose a structured FIT workout (.fit).</span>
+          <span id="location-help" hidden>Choose a FIT locations file or GPX waypoints, or enter one point below. Points are added with names up to 15 bytes. Experimental. Back up existing locations first.</span>
           <span id="course-help" hidden>Choose a FIT course or a GPX track or route. GPX converts locally without turn cues.</span>
         </p>
         <label>Choose file<input type="file" accept=".fit" id="file" aria-describedby="format filename" /></label>
+        <div id="manual" hidden>
+          <label class="what" for="coords">Latitude, longitude</label>
+          <input id="coords" type="text" placeholder="39.1031, -84.5120" autocomplete="off">
+          <label class="what" for="point-name">Name (optional)</label>
+          <input id="point-name" type="text" placeholder="Point 1" autocomplete="off">
+        </div>
         <p id="filename" role="status">No file selected</p>
         <button disabled id="upload">Send to watch</button>
       </section>
@@ -92,7 +104,7 @@
         </select>
         <button id="export">Export log</button>
       </div>
-      <div class="earlier">
+      <div class="earlier" id="earlier">
         <label for="start-index" class="what">Start at index</label>
         <input id="start-index" type="number" inputmode="numeric" min="1" max="65534" placeholder="Auto">
         <button id="previous" disabled>Try earlier indices</button>
@@ -100,7 +112,7 @@
       <pre id="log"></pre>
     </details>
     <footer>
-      <span>Local transfers · No cloud sync</span>
+      <span>Local transfers · No cloud sync · <span id="build"></span></span>
       <span><a href="README.md">Help</a> · <a href="https://github.com/roleohibachi/gadgetpage">Source code</a> · <a href="LICENSE">AGPL v3+</a></span>
       <small>Adapted from <a href="https://codeberg.org/Freeyourgadget/Gadgetbridge">Gadgetbridge</a>. Provided without warranty.</small>
     </footer>

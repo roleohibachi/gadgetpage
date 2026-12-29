@@ -12,7 +12,7 @@ import {
   u16,
   u32,
   validateFit,
-  activities,
+  directoryFiles, type DownloadKind, type Mode,
   activityHeader,
 } from './wire.js'
 
@@ -418,7 +418,7 @@ export class Garmin {
       return { index, data }
     }
   }
-  async list(progress: Progress) {
+  async list(progress: Progress, mode: Mode = 4) {
     // Establish the legacy sync filter before requesting supported types and
     // the directory, following Gadgetbridge's synchronization sequence.
     await this.request(5007, bytes(0))
@@ -440,18 +440,25 @@ export class Garmin {
     this.listed.clear()
     for (let i = 0; i < directory.length; i += 16)
       this.listed.add(short(directory, i))
-    return activities(directory)
+    return directoryFiles(directory, mode)
   }
-  async download(index: number, progress: Progress) {
-    check(index > 0 && index <= 65535, 'Invalid activity index')
+  async download(index: number, progress: Progress, kind: DownloadKind = 4) {
+    check(index > 0 && index <= 65535, 'Invalid file index')
     const data = await this.get(index, progress)
-    validateFit(data, 4)
+    // Monitoring files may contain multiple concatenated FIT streams.
+    let remaining = data
+    do {
+      const length = ![15, 28, 32].includes(kind) || remaining.length < 12
+        ? remaining.length : remaining[0] + int(remaining, 4) + 2
+      validateFit(remaining.subarray(0, length), kind)
+      remaining = remaining.subarray(length)
+    } while (remaining.length)
     return data
   }
-  async upload(file: Uint8Array, progress: Progress, kind: 5 | 6 = 5) {
-    check(kind === 5 || kind === 6, 'Unsupported upload type')
+  async upload(file: Uint8Array, progress: Progress, kind: 5 | 6 | 8 = 5) {
+    check(kind === 5 || kind === 6 || kind === 8, 'Unsupported upload type')
     validateFit(file, kind)
-    const name = kind === 6 ? 'Course' : 'Workout'
+    const name = kind === 8 ? 'Locations' : kind === 6 ? 'Course' : 'Workout'
     check(this.maxPacket > 13, 'Unsupported GFDI packet size')
     this.log('Creating ' + name + ' file 128/' + kind + ', ' + file.length + ' bytes')
     const created = await this.request(

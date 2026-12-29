@@ -13,6 +13,16 @@ For local testing with an Android phone connected by USB and authorized for ADB,
 
 Open http://localhost:8794/ in Android Chrome. USB only forwards the page in this setup. All watch transfers use BLE. A plain HTTP LAN address will not work. If hosting the page on HTTPS, no USB connection is needed.
 
+## Transfer modes
+
+**Activities** opens by default. Switch to **Daily monitoring** for raw FIT monitoring files (types 15, 28 and 32). The page checks each FIT stream and saves the original bytes. A file may cover part of a day. Both modes are download-only.
+
+**Workout plans**, **Courses** and **Waypoints** support both directions. The watch decides which files appear in its Bluetooth directory. An empty list can occur even when files exist on the watch. Sending still works independently of listing. Switching modes clears the list and pending upload.
+
+**Waypoints** is experimental. Back up existing saved locations before testing. Enter decimal latitude and longitude separated by a comma, such as `39.1031, -84.5120`, and an optional name. Or choose a GPX file containing waypoint elements (`wpt`) or a FIT locations file (type 8). Conversion runs offline. It keeps coordinates, names up to 15 UTF-8 bytes and optional elevation. It discards symbols, descriptions and import settings, and requests append mode following the [Garmin developer forum discussion](https://forums.garmin.com/developer/fit-sdk/f/discussion/291743/read-and-write-locations-fit/1575237). Use distinct short names and up to 1,000 points per file. Watch limits and handling of duplicate names may vary. Check the watch after sending.
+
+The footer and exported log show the first ten characters of the same offline build hash. Include this ID when reporting a problem.
+
 ## Linux Chrome pairing
 
 On the Forerunner 920XT with firmware 10.20, Chrome showed “paired” before Linux had saved a bond. The following sequence succeeded on the test PC.
@@ -20,7 +30,7 @@ On the Forerunner 920XT with firmware 10.20, Chrome showed “paired” before L
 1. Disconnect the phone and put the watch in Settings → Bluetooth → Pair Mobile Device.
 2. Pair through Linux Bluetooth settings or bluetoothctl. Enter the watch passcode and verify that bluetoothctl info for the watch shows both Paired and Bonded as yes.
 3. While the watch is waiting for Garmin Connect, click **Connect watch** and choose the watch. GadgetPage automatically sends the setup messages on its first successful handshake with each watch.
-4. Tap **List activities**. The test watch acknowledged setup and returned one activity and five monitoring files. On later connections, leave both options unchecked.
+4. Tap **List activities**. The test watch acknowledged setup and returned one activity and five monitoring files.
 
 Multi-Link registration returned status 2 before OS pairing and status 0 after bonding. The completion events follow registration. A later connection succeeded without repeating setup on the 920XT.
 
@@ -39,9 +49,9 @@ Keep the tab visible and the screen awake. Cancel waits for the current upload b
 
 - src/ble.ts discovers characteristics within each service. It prefers plain Multi-Link, then GFDI V1 and V0. It also handles single-characteristic Multi-Link watches.
 - src/garmin.ts runs one operation at a time, handling device information, capability negotiation, supported file types and the legacy directory transfer protocol. Writes are serialized, with 19 bytes of framed data plus a one-byte channel for Multi-Link. There is no MTU probing or automatic replay. A stalled write times out after 12 seconds and a missing protocol response after 20 seconds.
-- src/wire.ts implements COBS, packet and running CRCs, directory parsing and FIT checks. File checks cover header, size, CRC and file_id type, not every record or sport-specific constraint. Limits are 64 MiB per download and 8 MiB per workout or course.
+- src/wire.ts implements COBS, packet and running CRCs, directory parsing and FIT checks. File checks cover header, size, CRC and file_id type, not every record or sport-specific constraint. Limits are 64 MiB per download and 8 MiB per upload.
 - GadgetPage sends pair, sync and setup completion events after the first handshake for each watch in this browser. The page stores up to three recent watch names and browser-issued IDs in local storage. Reconnect uses an existing browser grant when available and otherwise opens the chooser. Forget clears the local entry and makes the next connection repeat setup. Clearing site data, changing origins or dropping off the list also repeats setup. If storage is blocked, the list lasts for the current tab session. Browser permissions and system bonds are managed separately. No file deletion, archive flags, watch settings or time updates are sent. Initial vendor onboarding may still be needed. The browser and OS manage Bluetooth bonding.
-- Reliable Multi-Link, full protobuf file sync, calendar scheduling, chained FIT files, ANT+, USB watch transfer and background sync are outside this prototype. A watch requiring newer sync may report an empty or incomplete directory. Stock iOS Safari lacks Web Bluetooth.
+- Reliable Multi-Link, full protobuf file sync, calendar scheduling, chained activity FIT files, ANT+, USB watch transfer and background sync are outside this prototype. A watch requiring newer sync may report an empty or incomplete directory. Stock iOS Safari lacks Web Bluetooth.
 
 **List older** checks five preceding indices per tap, requesting the first 128 bytes of each unlisted file. The date comes from FIT file creation time. Download fetches and checks the full file. The watch may report the full size before sending a partial response. If the data exceeds the requested range, the scan stops and disconnects. Reconnect and use the full-file option under diagnostics.
 
@@ -82,9 +92,9 @@ This software is provided without warranty. See LICENSE for the full terms.
 
 ## Sending files
 
-Under **Send to watch**, choose **Workout plan** for a structured FIT workout (file ID type 5) or **Course** for a FIT route (type 6). You can also choose a GPX track or route under **Course**. The browser converts it to FIT locally and displays the name, distance and point count. Choose one continuous track or route. When the file has both, the track supplies the geometry. Conversion includes elevation when available and uses estimated timing at 3 m/s with a minimum of one second per point. It skips waypoints, turn directions and pacing. TCX needs conversion first. Changing the selection clears the chosen file. The page checks the FIT file ID, size and CRC before requesting a slot.
+Under **Transfer**, choose **Workout plans** for a structured FIT workout (file ID type 5) or **Courses** for a FIT route (type 6). You can also choose a GPX track or route under **Courses**. The browser converts it to FIT locally and displays the name, distance and point count. Choose one continuous track or route. When the file has both, the track supplies the geometry. Conversion includes elevation when available and uses estimated timing at 3 m/s with a minimum of one second per point. It skips waypoints, turn directions and pacing. TCX needs conversion first. Changing the selection clears the chosen file. The page checks the FIT file ID, size and CRC before requesting a slot.
 
-For a first course test, save the included gp-course.fit, select **Course**, choose the saved file and send it. Look for **GP Test 1km** in the Courses menu and verify its distance. This synthetic out-and-back track at the equator is for testing the transfer only. It was generated and decoded using Garmin's FIT SDK. Course upload succeeded on the 920XT with all 381 bytes acknowledged. Under **Diagnostics → Save a test file**, select **GPX course** to try a similar route named GPX Test 1km.
+For a first course test, save the included gp-course.fit, select **Courses**, choose the saved file and send it. Look for **GP Test 1km** in the Courses menu and verify its distance. This synthetic out-and-back track at the equator is for testing the transfer only. It was generated and decoded using Garmin's FIT SDK. Course upload succeeded on the 920XT with all 381 bytes acknowledged. Under **Diagnostics → Save a test file**, select **GPX course** to try a similar route named GPX Test 1km.
 
 ## Workout transfer test
 

@@ -78,15 +78,19 @@ export class Decoder {
   }
 }
 
-export function activities(directory: Uint8Array) {
+export type Mode = 4 | 5 | 6 | 8 | 32
+export type DownloadKind = Mode | 15 | 28
+export function directoryFiles(directory: Uint8Array, mode: Mode = 4) {
   check(directory.length % 16 === 0, 'Incomplete Garmin directory')
   const entries = []
   for (let i = 0; i < directory.length; i += 16) {
     const index = short(directory, i)
-    if (index && directory[i + 2] === 128 && directory[i + 3] === 4) {
+    const kind = directory[i + 3]
+    if (index && directory[i + 2] === 128 &&
+        (mode === 32 ? [15, 28, 32].includes(kind) : kind === mode)) {
       const time = int(directory, i + 12)
       entries.push({
-        index,
+        index, kind: kind as DownloadKind,
         size: int(directory, i + 8),
         date: time ? new Date((time + 631065600) * 1000) : null,
       })
@@ -96,7 +100,7 @@ export function activities(directory: Uint8Array) {
 }
 
 // FIT file_id must be the first data message. Locate its type by field number.
-export function validateFit(b: Uint8Array, kind: 4 | 5 | 6) {
+export function validateFit(b: Uint8Array, kind: DownloadKind) {
   const h = b[0]
   check(
     (h === 12 || h === 14) &&
@@ -127,7 +131,7 @@ export function activityHeader(b: Uint8Array) {
   const date = readIdentity(b.subarray(0, size - 2), 4)
   return { size, date }
 }
-function readIdentity(b: Uint8Array, kind: 4 | 5 | 6) {
+function readIdentity(b: Uint8Array, kind: DownloadKind) {
   const h = b[0]
   let i = h
   const defs = new Map<
@@ -171,7 +175,9 @@ function readIdentity(b: Uint8Array, kind: 4 | 5 | 6) {
           i + d.length <= b.length &&
           b[i + d.offset] === kind,
         kind === 6 ? 'Expected a FIT course' :
-          kind === 5 ? 'Expected a FIT workout' : 'Expected a FIT activity',
+          kind === 5 ? 'Expected a FIT workout' :
+          kind === 8 ? 'Expected a FIT locations file' :
+          kind === 4 ? 'Expected a FIT activity' : 'Expected a FIT monitoring file',
       )
       const stamp = d.time < 0 ? 0 : view(b).getUint32(i + d.time, d.little)
       return stamp && stamp !== 0xffffffff
