@@ -7,6 +7,7 @@ const connect = button('connect'), cancel = button('cancel'), list = button('lis
 const file = el('file'), save = el('save');
 const progress = document.querySelector('progress'), status = el('status'), entries = el('entries');
 let link, busy = false, ready = false, workout;
+let uploadInProgress = false;
 let cursor;
 const startIndex = el('start-index');
 const lines = [];
@@ -36,6 +37,7 @@ function render() {
         progress.hidden = true;
 }
 function close(message) {
+    uploadInProgress = false;
     const old = link;
     link = undefined;
     cursor = undefined;
@@ -51,10 +53,10 @@ function close(message) {
 function failed(current, e) {
     if (current !== link)
         return;
-    close(e.name === 'NotFoundError'
-        ? 'Selection cancelled or device unavailable.'
-        : e.message +
-            ' Reconnect to retry. Check the watch before repeating an upload.');
+    log(e.name + ' · ' + e.message);
+    const retry = ready ? ' Reconnect to retry.' : '';
+    const warning = busy && ready && uploadInProgress ? ' Check the watch before repeating an upload.' : '';
+    close(e.message + retry + warning);
 }
 connect.onclick = async () => {
     const current = new Link(log, (e) => failed(current, e));
@@ -234,7 +236,9 @@ file.onchange = async () => {
 };
 upload.onclick = () => transfer('Sending workout', async (p) => {
     const selected = workout;
+    uploadInProgress = true;
     await link.protocol.upload(selected, p);
+    uploadInProgress = false;
     file.value = '';
     workout = undefined;
     el('filename').textContent = 'No file selected';

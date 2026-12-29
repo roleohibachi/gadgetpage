@@ -17,6 +17,7 @@ let link: Link | undefined,
   busy = false,
   ready = false,
   workout: Uint8Array | undefined
+let uploadInProgress = false
 let cursor: number | undefined
 const startIndex = el('start-index') as HTMLInputElement
 const lines: string[] = []
@@ -44,6 +45,7 @@ function render() {
   if (!busy) progress.hidden = true
 }
 function close(message: string) {
+  uploadInProgress = false
   const old = link
   link = undefined
   cursor = undefined
@@ -58,12 +60,10 @@ function close(message: string) {
 }
 function failed(current: Link, e: Error) {
   if (current !== link) return
-  close(
-    e.name === 'NotFoundError'
-      ? 'Selection cancelled or device unavailable.'
-      : e.message +
-          ' Reconnect to retry. Check the watch before repeating an upload.',
-  )
+  log(e.name + ' · ' + e.message)
+  const retry = ready ? ' Reconnect to retry.' : ''
+  const warning = busy && ready && uploadInProgress ? ' Check the watch before repeating an upload.' : ''
+  close(e.message + retry + warning)
 }
 connect.onclick = async () => {
   const current: Link = new Link(log, (e) => failed(current, e))
@@ -252,7 +252,9 @@ file.onchange = async () => {
 upload.onclick = () =>
   transfer('Sending workout', async (p) => {
     const selected = workout!
+    uploadInProgress = true
     await link!.protocol!.upload(selected, p)
+    uploadInProgress = false
     file.value = ''
     workout = undefined
     el('filename').textContent = 'No file selected'

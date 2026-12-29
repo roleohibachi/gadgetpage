@@ -26,6 +26,7 @@ interface Device extends EventTarget {
 export const bluetooth = (
   navigator as Navigator & {
     bluetooth?: {
+      getAvailability?(): Promise<boolean>
       requestDevice(options: {
         acceptAllDevices: true
         optionalServices: string[]
@@ -107,9 +108,18 @@ export class Link {
   }
   async open(selected: (label: string) => void) {
     check(bluetooth, 'Web Bluetooth unavailable')
+    this.log('Opening Bluetooth device chooser')
     const device = await bluetooth.requestDevice({
       acceptAllDevices: true,
       optionalServices: profiles.map((p) => p.service),
+    }).catch(async (error: Error) => {
+      this.log('Device chooser ' + error.name + ' · ' + error.message)
+      const available = await bluetooth.getAvailability?.().catch(() => undefined)
+      if (available === false)
+        throw new Error('Bluetooth unavailable. Turn on Bluetooth in system settings and check browser permissions.')
+      if (error.name === 'NotFoundError')
+        throw new Error('No device selected. Check system Bluetooth, put the watch in pairing mode and select it in the device list.')
+      throw error
     })
     check(!this.closed, 'Cancelled')
     this.device = device
