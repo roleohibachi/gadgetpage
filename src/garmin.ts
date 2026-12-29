@@ -113,7 +113,7 @@ export class Garmin {
           if (packet[1] === 1 && short(packet, 10) === 1) {
             this.log('GFDI registration status ' + packet[12] + ', channel ' + (packet[13] ?? 'absent'))
             check(packet[12] === 0 && packet[13],
-              'Multi-Link registration failed (status ' + packet[12] + '). Disconnect the phone and try Use legacy GFDI.')
+              'Multi-Link registration failed (status ' + packet[12] + '). Disconnect the phone and pair the watch in system Bluetooth settings, then retry.')
             check(
               !packet[14],
               'Watch requires reliable Multi-Link, currently unsupported',

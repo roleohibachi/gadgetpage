@@ -19,10 +19,10 @@ On the Forerunner 920XT with firmware 10.20, Chrome showed “paired” before L
 
 1. Disconnect the phone and put the watch in Settings → Bluetooth → Pair Mobile Device.
 2. Pair through Linux Bluetooth settings or bluetoothctl. Enter the watch passcode and verify that bluetoothctl info for the watch shows both Paired and Bonded as yes.
-3. While the watch is waiting for Garmin Connect, check **Finish pairing on this computer**, leave **Use legacy GFDI** unchecked and click **Connect watch**.
+3. While the watch is waiting for Garmin Connect, click **Connect watch** and choose the watch. GadgetPage automatically sends the setup messages on its first successful handshake with each watch.
 4. Tap **List activities**. The test watch acknowledged setup and returned one activity and five monitoring files. On later connections, leave both options unchecked.
 
-Multi-Link registration returned status 2 before OS pairing and status 0 after bonding. The completion events follow registration. Reconnection without repeating setup still needs a hardware check.
+Multi-Link registration returned status 2 before OS pairing and status 0 after bonding. The completion events follow registration. A later connection succeeded without repeating setup on the 920XT.
 
 ## First hardware checks
 
@@ -40,7 +40,7 @@ Keep the tab visible and the screen awake. Cancel or disconnect ends the app ses
 - src/ble.ts discovers characteristics within each service. It prefers plain Multi-Link, then GFDI V1 and V0. It also handles single-characteristic Multi-Link watches.
 - src/garmin.ts runs one operation at a time, handling device information, capability negotiation, supported file types and the legacy directory transfer protocol. Writes are serialized, with 19 bytes of framed data plus a one-byte channel for Multi-Link. There is no MTU probing or automatic replay. A stalled write times out after 12 seconds and a missing protocol response after 20 seconds.
 - src/wire.ts implements COBS, packet and running CRCs, directory parsing and FIT checks. File checks cover header, size, CRC and file_id type, not every record or sport-specific constraint. Limits are 64 MiB per download and 8 MiB per workout.
-- On first connection after OS pairing, select **Finish pairing on this computer** if the watch is waiting for its companion app. This sends pair, sync and setup completion events after the handshake. The option defaults to off. No file deletion, archive flags, watch settings or time updates are sent. Initial vendor onboarding may still be needed. The browser and OS manage Bluetooth bonding.
+- GadgetPage sends pair, sync and setup completion events after the first handshake for each watch in this browser. The page stores up to three recent watch names and browser-issued IDs in local storage. Reconnect uses an existing browser grant when available and otherwise opens the chooser. Forget clears the local entry and makes the next connection repeat setup. Clearing site data, changing origins or dropping off the list also repeats setup. If storage is blocked, the list lasts for the current tab session. Browser permissions and system bonds are managed separately. Use **Connect with older Bluetooth service** in diagnostics to force the legacy transport. No file deletion, archive flags, watch settings or time updates are sent. Initial vendor onboarding may still be needed. The browser and OS manage Bluetooth bonding.
 - Connection diagnostics → Check newer file protocol requests the first File Access page without excluding synced files. It reports counts only and leaves archive flags alone. A timeout closes the connection.
 - Reliable Multi-Link, full protobuf file sync, calendar scheduling, chained FIT files, ANT+, USB watch transfer and background sync are outside this prototype. A watch requiring newer sync may report an empty or incomplete directory. Stock iOS Safari lacks Web Bluetooth.
 

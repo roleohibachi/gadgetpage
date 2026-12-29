@@ -203,4 +203,8 @@ footer {
 .earlier { display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-top:16px }
 #start-index { width:95px; font:inherit; padding:8px; border:1px solid #829894; border-radius:8px }
 
-#legacy { accent-color: #a1efcb; margin: 0 5px 18px 0; }
+#recent { margin: 0 0 16px; }
+#recent div { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-top:8px }
+#recent button { overflow-wrap:anywhere; max-width:100% }
+#recent .forget { background:transparent; color:white; text-decoration:underline }
+#legacy { margin-bottom:8px }

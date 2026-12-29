@@ -156,6 +156,11 @@ export function watch(multi = false, fault = '') {
     if (multi && !b[0]) {
       if (b[1] === 5) notify(bytes(0, 6, u32(2), u32(0)))
       else {
+        if (fault === 'registration') {
+          notify(bytes(0, 1, u32(2), u32(0), 1, 0, 2))
+          writing = false
+          return
+        }
         notify(bytes(0, 1, u32(2), u32(0), 1, 0, 0, 7, 0))
         hello()
       }

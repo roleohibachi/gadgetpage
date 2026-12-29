@@ -15,7 +15,8 @@ interface Service {
   uuid: string
   getCharacteristics(): Promise<Characteristic[]>
 }
-interface Device extends EventTarget {
+export interface Device extends EventTarget {
+  id: string
   name?: string
   gatt: {
     connect(): Promise<unknown>
@@ -26,6 +27,7 @@ interface Device extends EventTarget {
 export const bluetooth = (
   navigator as Navigator & {
     bluetooth?: {
+      getDevices?(): Promise<Device[]>
       getAvailability?(): Promise<boolean>
       requestDevice(options: {
         acceptAllDevices: true
@@ -72,6 +74,35 @@ const properties = [
   'reliableWrite',
   'writableAuxiliaries',
 ]
+const recentKey = 'gadgetpage.recent.v1'
+type Recent = { id: string; name: string }
+const remembered = new Map<string, Recent>()
+try {
+  const saved = JSON.parse(localStorage.getItem(recentKey) || '[]')
+  if (Array.isArray(saved)) {
+    for (const item of saved.slice(0, 3)) {
+      if (typeof item?.id === 'string' && typeof item.name === 'string')
+        remembered.set(item.id, { id: item.id, name: item.name })
+    }
+  }
+} catch {
+  // Private browsing or blocked storage can limit recall to this page.
+}
+export function recentWatches() {
+  return Array.from(remembered.values())
+}
+export function forgetWatch(id: string) {
+  remembered.delete(id)
+  saveRecent()
+}
+function saveRecent() {
+  try {
+    if (remembered.size) localStorage.setItem(recentKey, JSON.stringify(recentWatches()))
+    else localStorage.removeItem(recentKey)
+  } catch {
+    // The in-memory list still works for this tab.
+  }
+}
 export class Link {
   private device?: Device
   private rx?: Characteristic
@@ -106,10 +137,10 @@ export class Link {
     this.device?.removeEventListener('gattserverdisconnected', this.lost)
     this.device?.gatt.disconnect()
   }
-  async open(selected: (label: string) => void, legacy = false, finishPairing = false) {
+  private async choose() {
     check(bluetooth, 'Web Bluetooth unavailable')
     this.log('Opening Bluetooth device chooser')
-    const device = await bluetooth.requestDevice({
+    return bluetooth.requestDevice({
       acceptAllDevices: true,
       optionalServices: profiles.map((p) => p.service),
     }).catch(async (error: Error) => {
@@ -121,6 +152,10 @@ export class Link {
         throw new Error('No device selected. Check system Bluetooth, put the watch in pairing mode and select it in the device list.')
       throw error
     })
+  }
+  async open(selected: (label: string) => void, legacy = false, known?: Device) {
+    const device = known ?? await this.choose()
+    const finishPairing = !!device.id && !remembered.has(device.id)
     check(!this.closed, 'Cancelled')
     this.device = device
     device.addEventListener('gattserverdisconnected', this.lost)
@@ -188,6 +223,14 @@ export class Link {
         await rx.startNotifications()
         check(!this.closed, 'Cancelled')
         await protocol.start(finishPairing)
+        check(!this.closed, 'Cancelled')
+        if (device.id) {
+          const recent = recentWatches().filter(item => item.id !== device.id)
+          recent.unshift({id: device.id, name: device.name || 'Garmin watch'})
+          remembered.clear()
+          for (const item of recent.slice(0, 3)) remembered.set(item.id, item)
+          saveRecent()
+        }
         return p.name
       }
     }

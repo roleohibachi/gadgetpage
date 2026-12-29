@@ -52,8 +52,7 @@
         transfers.
       </p>
       <progress hidden></progress>
-      <div><input type="checkbox" id="legacy" aria-labelledby="legacy-name" /> <span id="legacy-name">Use legacy GFDI</span></div>
-      <p><input type="checkbox" id="pair" aria-labelledby="pair-label" /> <span id="pair-label">Finish pairing on this computer</span></p>
+      <div id="recent" hidden></div>
       <button id="connect">Connect watch</button>
       <button id="cancel" hidden>Disconnect</button>
     </section>
@@ -85,6 +84,7 @@
           <input id="start-index" type="number" inputmode="numeric" min="1" max="65534" placeholder="Auto" aria-labelledby="start-label">
           <button id="previous" disabled>Try earlier indices</button>
         </div>
+      <button id="legacy">Connect with older Bluetooth service</button>
       <button id="history" disabled>Check newer file protocol</button>
       <button id="export">Export log</button>
       <pre id="log"></pre>

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { bluetooth, Link } from './ble.js';
+import { bluetooth, Link, recentWatches, forgetWatch } from './ble.js';
 import { validateFit } from './wire.js';
 const el = (id) => document.getElementById(id);
 const button = (id) => el(id);
@@ -9,7 +9,7 @@ const progress = document.querySelector('progress'), status = el('status'), entr
 let link, busy = false, ready = false, workout;
 let uploadInProgress = false;
 let cursor;
-const legacy = el('legacy');
+const recent = el('recent');
 const startIndex = el('start-index');
 const lines = [];
 function log(message) {
@@ -20,8 +20,8 @@ function log(message) {
     el('log').scrollTop = el('log').scrollHeight;
 }
 function render() {
-    legacy.disabled = !!link;
-    button('pair').disabled = !!link;
+    button('legacy').disabled = !!link || !bluetooth;
+    recent.hidden = !!link || !recent.childElementCount;
     connect.hidden = !!link;
     connect.disabled = !bluetooth;
     cancel.hidden = !link;
@@ -61,7 +61,35 @@ function failed(current, e) {
     const warning = busy && ready && uploadInProgress ? ' Check the watch before repeating an upload.' : '';
     close(e.message + retry + warning);
 }
-connect.onclick = async () => {
+async function displayRecent() {
+    const allowed = await bluetooth?.getDevices?.().catch(() => undefined);
+    recent.replaceChildren();
+    for (const item of recentWatches()) {
+        const device = allowed?.find(d => d.id === item.id);
+        const row = document.createElement('div');
+        const reconnect = document.createElement('button');
+        reconnect.textContent = 'Reconnect ' + item.name;
+        reconnect.disabled = !bluetooth;
+        reconnect.onclick = () => openWatch(false, device);
+        const forget = document.createElement('button');
+        forget.className = 'forget';
+        forget.textContent = 'Forget';
+        forget.setAttribute('aria-label', 'Forget ' + item.name);
+        forget.onclick = () => {
+            forgetWatch(item.id);
+            void displayRecent();
+        };
+        row.append(reconnect, forget);
+        recent.append(row);
+    }
+    connect.textContent = recent.childElementCount ? 'Choose a watch' : 'Connect watch';
+    render();
+}
+connect.onclick = () => openWatch();
+button('legacy').onclick = () => openWatch(true);
+async function openWatch(legacy = false, device) {
+    if (link)
+        return;
     const current = new Link(log, (e) => failed(current, e));
     link = current;
     busy = true;
@@ -75,11 +103,10 @@ connect.onclick = async () => {
             status.textContent =
                 'Discovering services and waiting for the Garmin handshake…';
             timer = window.setTimeout(() => failed(current, new Error('Connection timeout.')), 60000);
-        }, legacy.checked, el('pair').checked);
+        }, legacy, device);
         if (link !== current)
             return;
-        const pairing = el('pair');
-        pairing.checked = false;
+        void displayRecent();
         ready = true;
         busy = false;
         el('state').textContent = 'Connected · ' + name;
@@ -93,7 +120,7 @@ connect.onclick = async () => {
     finally {
         clearTimeout(timer);
     }
-};
+}
 cancel.onclick = () => close(busy ? 'Cancelled. Reconnect to retry.' : 'Disconnected from watch.');
 window.addEventListener('pagehide', () => close('Session closed.'));
 async function transfer(title, run) {
@@ -289,4 +316,5 @@ async function enableOffline() {
         offline.textContent = 'Offline setup failed. Reload while online.';
     }
 }
+void displayRecent();
 void enableOffline();

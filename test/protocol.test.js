@@ -268,12 +268,36 @@ test('legacy selection skips Multi-Link on a dual-service watch', async () => {
   link.close()
 })
 
-test('setup completion is opt-in on the first connection', async () => {
-  for (const pairing of [false, true]) {
-    mock = watch(true)
-    const link = new Link(() => {}, assert.fail)
-    await link.open(() => {}, false, pairing)
-    assert.deepEqual(mock.events, pairing ? [8, 4, 0, 14] : [8])
-    link.close()
+test('first successful session finishes setup once per watch until forgotten', async () => {
+  const {forgetWatch, recentWatches} = await import('../js/ble.js')
+  const saved = new Map()
+  Object.defineProperty(globalThis, 'localStorage',{configurable:true,value:{
+    setItem:(key,value)=>saved.set(key,value), removeItem:key=>saved.delete(key)
+  }})
+  try {
+    for (const id of ['a','a','b','c','d']) {
+      mock = watch(true)
+      mock.device.id=id
+      const known=recentWatches().some(item=>item.id===id)
+      const link = new Link(() => {}, assert.fail)
+      await link.open(() => {})
+      assert.deepEqual(mock.events, known ? [8] : [8,4,0,14])
+      link.close()
+    }
+    assert.deepEqual(recentWatches().map(d=>d.id), ['d','c','b'])
+    assert.deepEqual(JSON.parse([...saved.values()][0]),recentWatches())
+    for(const item of recentWatches())forgetWatch(item.id)
+    assert.equal(saved.size,0)
+  } finally {
+    delete globalThis.localStorage
   }
+})
+test('a failed registration does not mark a watch as set up', async () => {
+  const {recentWatches} = await import('../js/ble.js')
+  mock=watch(true,'registration')
+  mock.device.id='failed'
+  const link=new Link(()=>{},()=>{})
+  await assert.rejects(link.open(()=>{}), /registration failed/)
+  assert.deepEqual(recentWatches(),[])
+  link.close()
 })
