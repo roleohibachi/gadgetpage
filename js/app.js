@@ -6,6 +6,8 @@ const connect = button('connect'), cancel = button('cancel'), list = button('lis
 const save = el('save');
 const progress = document.querySelector('progress'), status = el('status'), entries = el('entries');
 let link, busy = false, ready = false;
+let cursor;
+const startIndex = el('start-index');
 const lines = [];
 function log(message) {
     lines.push(new Date().toISOString() + ' ' + message);
@@ -20,6 +22,10 @@ function render() {
     cancel.hidden = !link;
     cancel.textContent = busy ? 'Cancel & disconnect' : 'Disconnect';
     list.disabled = !ready || busy;
+    startIndex.disabled = busy;
+    button('older').disabled = list.disabled || cursor === 0;
+    button('previous').disabled = list.disabled;
+    button('history').disabled = list.disabled;
     entries
         .querySelectorAll('button')
         .forEach((b) => (b.disabled = list.disabled));
@@ -29,6 +35,7 @@ function render() {
 function close(message) {
     const old = link;
     link = undefined;
+    cursor = undefined;
     old?.close();
     ready = busy = false;
     entries.replaceChildren();
@@ -86,6 +93,7 @@ async function transfer(title, run) {
     render();
     progress.hidden = false;
     progress.removeAttribute('value');
+    const scanning = title.startsWith('Checking up to');
     const start = performance.now();
     let count = 0;
     status.textContent = title + '…';
@@ -102,12 +110,15 @@ async function transfer(title, run) {
         if (link !== current)
             return;
         const elapsed = performance.now() - start;
-        log(count +
-            ' B in ' +
-            Math.round(elapsed) +
-            ' ms · ' +
-            (count / elapsed).toFixed(2) +
-            ' kB/s');
+        if (scanning)
+            log('Checked ' + count + ' indices');
+        else
+            log(count +
+                ' B in ' +
+                Math.round(elapsed) +
+                ' ms · ' +
+                (count / elapsed).toFixed(2) +
+                ' kB/s');
         current.stats();
         status.textContent = result;
         busy = false;
@@ -126,6 +137,27 @@ function offer(data, name) {
     save.hidden = false;
     save.click();
 }
+button('previous').onclick = () => {
+    if (!startIndex.reportValidity())
+        return;
+    const start = startIndex.value ? startIndex.valueAsNumber : undefined;
+    return transfer('Checking earlier indices', async (p) => {
+        const result = await link.protocol.previous(p, start);
+        if (!result) {
+            if (start && start > 5)
+                startIndex.value = String(start - 5);
+            return 'No verified activity found at nearby unlisted indices. See diagnostics.';
+        }
+        startIndex.value = result.index > 1 ? String(result.index - 1) : '';
+        offer(result.data, 'activity-index-' + result.index + '.fit');
+        return ('Verified activity #' +
+            result.index +
+            ' (' +
+            result.data.length +
+            ' bytes). Check the recording date in a FIT reader.');
+    });
+};
+button('history').onclick = () => transfer('Checking older activities', async () => link.protocol.history());
 function show(items) {
     for (const item of items) {
         if (entries.querySelector('[data-index="' + item.index + '"]'))
@@ -152,7 +184,21 @@ function show(items) {
         entries.append(row);
     }
 }
+button('older').onclick = () => transfer('Checking up to five earlier files', async (p) => {
+    const { recent, found, next } = await link.protocol.older(p, cursor);
+    cursor = next;
+    show(recent);
+    show(found);
+    if (next === undefined)
+        return 'No listed activity to start from. Choose a starting index in diagnostics.';
+    return (found.length +
+        ' older activities added. ' +
+        (next
+            ? 'Tap List older for the next five indices.'
+            : 'Reached the first index.'));
+});
 list.onclick = () => transfer('Reading directory', async (p) => {
+    cursor = undefined;
     entries.replaceChildren();
     const items = await link.protocol.list(p);
     show(items);

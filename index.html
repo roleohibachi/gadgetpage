@@ -60,6 +60,7 @@
         <h2>Recorded activities</h2>
         <p>Save original FIT files from your watch.</p>
         <button id="list" disabled>List activities</button>
+        <button id="older" disabled>List older</button>
         <div id="entries"></div>
         <a id="save" hidden>Save FIT file</a>
       </section>
@@ -70,6 +71,12 @@
         Service IDs, firmware, packet sizes and transfer rates. Review before
         sharing.
       </p>
+        <div class="earlier">
+          <span id="start-label">Start at index</span>
+          <input id="start-index" type="number" inputmode="numeric" min="1" max="65534" placeholder="Auto" aria-labelledby="start-label">
+          <button id="previous" disabled>Try earlier indices</button>
+        </div>
+      <button id="history" disabled>Check newer file protocol</button>
       <button id="export">Export log</button>
       <pre id="log"></pre>
     </details>

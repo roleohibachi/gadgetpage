@@ -93,3 +93,136 @@ test('interrupted listing can restart on a fresh connection', async () => {
   assert.equal((await retry.protocol.list(() => {})).length, 1)
   retry.close()
 })
+for (const rejected of [false, true])
+  test('history query ' + (rejected ? 'unsupported' : 'chunked'), async () => {
+    const decoder = new Decoder()
+    const sent = []
+    const g = new Garmin(
+      false,
+      async (packet) =>
+        decoder.push(packet, (id, body) => {
+          sent.push(id)
+          if (id !== 5043) return
+          assert.deepEqual(
+            [...body.slice(14)],
+            [218, 2, 6, 74, 4, 24, 64, 56, 0],
+          )
+          if (rejected) {
+            g.receive(frame(5000, bytes(179, 19, 0)))
+            g.receive(
+              frame(
+                5000,
+                bytes(179, 19, 2, body.slice(0, 2), 0, 0, 0, 0, 1, 201),
+              ),
+            )
+            return
+          }
+          const data = bytes(
+            218,
+            2,
+            18,
+            82,
+            16,
+            34,
+            14,
+            18,
+            12,
+            18,
+            10,
+            new TextEncoder().encode('FIT_TYPE_4'),
+          )
+          for (const offset of [0, 10]) {
+            const part = offset ? data.slice(10) : data.slice(0, 10)
+            g.receive(
+              frame(
+                5044,
+                bytes(
+                  body.slice(0, 2),
+                  offset,
+                  0,
+                  0,
+                  0,
+                  data.length,
+                  0,
+                  0,
+                  0,
+                  part.length,
+                  0,
+                  0,
+                  0,
+                  part,
+                ),
+              ),
+            )
+          }
+        }),
+      () => {},
+      assert.fail,
+    )
+    assert.match(
+      await g.history(),
+      rejected ? /does not recognize.*201/ : /1 identified activities/,
+    )
+    assert.deepEqual(sent, rejected ? [5043] : [5043, 5000, 5000])
+  })
+test('direct read skips a missing index and saves only a verified FIT activity', async () => {
+  mock = watch(true, 'history')
+  const link = new Link(() => {}, assert.fail)
+  await link.open(() => {})
+  const result = await link.protocol.previous(() => {})
+  assert.equal(result.index, 40)
+  assert.deepEqual(result.data, fit(4))
+  assert.equal(mock.commands.filter((id) => id === 5002).length, 3)
+  const resumed = await link.protocol.previous(() => {}, 40)
+  assert.equal(resumed.index, 40)
+  assert.equal(mock.commands.filter((id) => id === 5002).length, 5)
+  assert.ok(!mock.commands.some((id) => [5003, 5005, 5006, 5008].includes(id)))
+  link.close()
+})
+test('older reads only headers, skips sports and missing files, then downloads on demand', async () => {
+  mock = watch(true, 'headers')
+  const log = []
+  const link = new Link((s) => log.push(s), assert.fail)
+  await link.open(() => {})
+  const session = link.protocol
+  await session.list(() => {})
+  assert.equal(mock.commands.filter((id) => id === 5002).length, 1)
+  const { found, next } = await session.older(() => {})
+  assert.deepEqual(
+    found.map((x) => x.index),
+    [41, 39],
+  )
+  assert.equal(next, 36)
+  assert.equal(found[0].date.toISOString(), '2021-09-08T01:46:40.000Z')
+  assert.equal(log.filter((s) => s.includes('watch reported 128 B')).length, 3)
+  const data = await session.download(41, () => {})
+  assert.equal(data.length, found[0].size)
+  assert.ok(data.length > 128)
+  link.close()
+})
+test('full size in status with partial payload keeps the session usable', async () => {
+  mock = watch(true, 'total')
+  const link = new Link(() => {}, assert.fail)
+  await link.open(() => {})
+  const { found } = await link.protocol.older(() => {})
+  assert.deepEqual(
+    found.map((item) => item.index),
+    [41, 39],
+  )
+  assert.equal(
+    (await link.protocol.download(39, () => {})).length,
+    found[1].size,
+  )
+  link.close()
+})
+test('oversized payload aborts the scan', async () => {
+  mock = watch(true, 'ignored')
+  const link = new Link(() => {}, assert.fail)
+  await link.open(() => {})
+  await assert.rejects(
+    link.protocol.older(() => {}),
+    /more than the requested header/,
+  )
+  assert.equal(mock.commands.filter((id) => id === 5002).length, 2)
+  link.close()
+})

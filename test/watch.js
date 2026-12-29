@@ -65,7 +65,7 @@ export function watch(multi = false, fault = '') {
       chunk()
     }
     if (id === 5007) {
-      if (b.length !== 1 || ![0].includes(b[0]))
+      if (b.length !== 1 || ![0, 1, 2, 3].includes(b[0]))
         throw Error('Invalid file filter')
       reply(0)
     }
@@ -74,7 +74,54 @@ export function watch(multi = false, fault = '') {
       if (!commands.includes(5007)) throw Error('Missing file filter')
       if (fault === 'stall') return
       if (b.length !== 14 || b[6] !== 1) throw Error('Invalid download request')
-      file = short(b) === 42 ? activity : directory
+      if (fault === 'history' && short(b) === 41) return reply(1, u32(0))
+      file =
+        short(b) === 42 || (fault === 'history' && short(b) === 40)
+          ? activity
+          : directory
+      if (['headers', 'total', 'ignored'].includes(fault) && short(b) !== 0) {
+        if (![41, 40, 39].includes(short(b))) return reply(1, u32(0))
+        const payload = bytes(
+          64,
+          0,
+          0,
+          0,
+          0,
+          2,
+          0,
+          1,
+          0,
+          4,
+          4,
+          134,
+          0,
+          short(b) === 40 ? 3 : 4,
+          u32(1000000000),
+          new Uint8Array(200),
+        )
+        const data = bytes(
+          12,
+          16,
+          100,
+          0,
+          u32(payload.length),
+          46,
+          70,
+          73,
+          84,
+          payload,
+        )
+        file = bytes(data, u16(crc(data)))
+        const limit = int(b, 9)
+        if (limit && fault === 'total') {
+          offset = sum = 0
+          reply(0, u32(file.length))
+          file = file.slice(0, limit)
+          return chunk()
+        }
+        if (limit && fault !== 'ignored') file = file.slice(0, limit)
+      }
+
       offset = sum = 0
       reply(0, u32(file.length))
       chunk()

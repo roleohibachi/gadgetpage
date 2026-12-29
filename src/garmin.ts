@@ -13,8 +13,12 @@ import {
   u32,
   validateFit,
   activities,
+  activityHeader,
 } from './wire.js'
 
+import { listRequest, describeList } from './history.js'
+const PROTO = 5043,
+  REPLY = 5044
 const STATUS = 5000,
   GET = 5002,
   DATA = 5004,
@@ -29,7 +33,16 @@ const control = (command: number, service: number) =>
 type Packet = { id: number; body: Uint8Array }
 type Progress = (count: number, total: number) => void
 
+class MissingIndex extends Error {}
 export class Garmin {
+  private listed = new Set<number>()
+  private sequence = 0
+  private probe?: {
+    id: number
+    received: number
+    data?: Uint8Array
+    result?: string
+  }
   private decoder = new Decoder()
   private channel = 0
   private maxPacket = 375
@@ -157,10 +170,51 @@ export class Garmin {
       check(b.length === 5, 'Unknown auth negotiation')
       this.ack(id, bytes(0, b))
       this.log('Answered authentication negotiation')
+    } else if (id === REPLY && this.probe && short(b) === this.probe.id) {
+      const probe = this.probe,
+        offset = int(b, 2),
+        total = int(b, 6),
+        size = int(b, 10)
+      check(
+        total <= 1048576 &&
+          size === b.length - 14 &&
+          offset === probe.received &&
+          offset + size <= total,
+        'Invalid File Access response',
+      )
+      probe.data ??= new Uint8Array(total)
+      check(probe.data.length === total, 'File Access size changed')
+      probe.data.set(b.subarray(14), offset)
+      probe.received += size
+      this.ack(
+        REPLY,
+        size === total ? undefined : bytes(u16(probe.id), u32(offset), 0, 0),
+      )
+      if (probe.received === total) probe.result = describeList(probe.data)
     } else if (id === STATUS || id === DATA) {
       if (id === STATUS) {
         const original = short(b)
         if (original !== DATA) this.log('Status ' + original + ' → ' + b[2])
+        if (original === PROTO && this.probe) {
+          if (b.length >= 5 && short(b, 3) !== this.probe.id) return
+          const error = b[10] ?? 0
+          if (b[2] === 2 && error === 201) {
+            this.probe.result =
+              'Watch does not recognize the newer File Access request (status 2, error 201). Use List activities for the legacy directory.'
+            this.wake?.()
+            return
+          }
+          if (b[2] || b[9] || error) {
+            this.probe.result =
+              'File Access request declined (status ' +
+              b[2] +
+              ', error ' +
+              error +
+              ').'
+            this.wake?.()
+          }
+          return
+        }
         if (original === CONFIG)
           check(b[2] === 0, 'Host configuration rejected')
         if (![TYPES, 5007, GET, DATA].includes(original)) return
@@ -218,6 +272,18 @@ export class Garmin {
         this.log('File filter declined; continuing legacy sync')
       return response.subarray(3)
     }
+    if (
+      id === GET &&
+      response[2] === 0 &&
+      response[3] === 6 &&
+      int(body, 9) === 128
+    )
+      throw new MissingIndex('128-byte range exceeds file')
+    if (id === GET && response[2] === 0 && [1, 2].includes(response[3])) {
+      throw new MissingIndex(
+        response[3] === 1 ? 'index not found' : 'not readable',
+      )
+    }
     check(
       response[2] === 0 && (id === TYPES || response[3] === 0),
       'Watch rejected ' +
@@ -248,12 +314,18 @@ export class Garmin {
     await this.writes
     if (this.stopped) throw this.stopped
   }
-  private async get(index: number, progress: Progress) {
+  private async get(index: number, progress: Progress, limit = 0) {
     const status = await this.request(
       GET,
-      bytes(u16(index), u32(0), 1, u16(0), u32(0), 0),
+      bytes(u16(index), u32(0), 1, u16(0), u32(limit), 0),
     )
-    const size = int(status)
+    const reported = int(status)
+    // A range request can still report the total size of the source file.
+    const size = limit ? Math.min(limit, reported) : reported
+    if (limit)
+      this.log(
+        `Index ${index} requested ${limit} B, watch reported ${reported} B`,
+      )
     check(size <= 64 * 1024 * 1024, 'Transfer exceeds 64 MiB limit')
     const data = new Uint8Array(size)
     let pos = 0,
@@ -261,6 +333,18 @@ export class Garmin {
     while (pos < size) {
       const b = await this.next(DATA)
       const chunk = b.subarray(7)
+      if (limit) {
+        this.log(
+          `Index ${index} chunk offset ${int(b, 3)}, length ${chunk.length} B`,
+        )
+        if (pos + chunk.length > size) {
+          this.ack(DATA, bytes(2, u32(pos)))
+          await this.writes
+          throw new Error(
+            'Watch sent more than the requested header. Scan stopped.',
+          )
+        }
+      }
       check(
         chunk.length && int(b, 3) === pos && pos + chunk.length <= size,
         'Bad download offset or length',
@@ -275,6 +359,94 @@ export class Garmin {
     await this.writes
     if (this.stopped) throw this.stopped
     return data
+  }
+  async older(progress: Progress, start?: number) {
+    const recent = await this.list(() => {})
+    const anchor = recent.reduce(
+      (min, item) => Math.min(min, item.index),
+      65536,
+    )
+    if (start === undefined && anchor === 65536)
+      return { recent, found: [], next: undefined }
+    const first = start ?? anchor - 1
+    check(
+      Number.isInteger(first) && first >= 0 && first <= 65534,
+      'Invalid index',
+    )
+    const count = Math.min(5, first),
+      found = []
+    for (let i = 0; i < count; i++) {
+      const index = first - i
+      if (!this.listed.has(index)) {
+        this.log('Requesting header #' + index)
+        let data: Uint8Array | undefined
+        try {
+          data = await this.get(index, () => {}, 128)
+        } catch (e) {
+          if (!(e instanceof MissingIndex)) throw e
+          this.log('Index ' + index + ' ' + e.message)
+        }
+        if (data) {
+          try {
+            const header = activityHeader(data)
+            found.push({ index, ...header })
+            this.log('Activity #' + index + ' declared size ' + header.size)
+          } catch (e) {
+            this.log('Skipped #' + index + ' ' + (e as Error).message)
+          }
+        }
+      }
+      progress(i + 1, count)
+    }
+    return { recent, found, next: first - count }
+  }
+  async previous(progress: Progress, start?: number) {
+    const items = await this.list(progress)
+    const anchor = items.reduce((min, item) => Math.min(min, item.index), 65536)
+    if (start === undefined && (anchor === 65536 || anchor <= 1)) return
+    const first = start ?? anchor - 1
+    check(
+      Number.isInteger(first) && first >= 1 && first <= 65534,
+      'Invalid start index',
+    )
+    this.log('Starting direct reads at #' + first)
+    for (let index = first; index >= Math.max(1, first - 4); index--) {
+      if (this.listed.has(index)) continue
+      this.log('Reading unlisted index ' + index)
+      let data: Uint8Array
+      try {
+        data = await this.get(index, progress)
+      } catch (e) {
+        if (!(e instanceof MissingIndex)) throw e
+        this.log('Index ' + index + ' ' + e.message)
+        continue
+      }
+      this.log('Index ' + index + ' returned ' + data.length + ' bytes')
+      try {
+        validateFit(data, 4)
+      } catch (e) {
+        this.log('Skipped index ' + index + ': ' + (e as Error).message)
+        continue
+      }
+      this.log('Verified FIT activity at index ' + index)
+      return { index, data }
+    }
+  }
+  async history() {
+    const id = ++this.sequence
+    this.probe = { id, received: 0 }
+    const n = listRequest.length
+    this.log('File Access list without synced-file exclusion')
+    try {
+      this.send(PROTO, bytes(u16(id), u32(0), u32(n), u32(n), listRequest))
+      await this.wait(() => !!this.probe?.result, 'File Access reply')
+      await this.writes
+      if (this.stopped) throw this.stopped
+      this.log(this.probe.result!)
+      return this.probe.result!
+    } finally {
+      this.probe = undefined
+    }
   }
   async list(progress: Progress) {
     // Establish the legacy sync filter before requesting supported types and
@@ -295,6 +467,9 @@ export class Garmin {
         (Array.from(counts, ([type, count]) => type + '×' + count).join(', ') ||
           'none'),
     )
+    this.listed.clear()
+    for (let i = 0; i < directory.length; i += 16)
+      this.listed.add(short(directory, i))
     return activities(directory)
   }
   async download(index: number, progress: Progress) {

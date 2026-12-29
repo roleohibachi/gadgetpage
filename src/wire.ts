@@ -114,6 +114,19 @@ export function validateFit(b: Uint8Array, kind: 4) {
   readIdentity(b.subarray(0, -2), kind)
 }
 
+export function activityHeader(b: Uint8Array) {
+  const h = b[0]
+  check(
+    (h === 12 || h === 14) && b.length >= h && int(b, 8) === 0x5449462e,
+    'Invalid FIT header',
+  )
+  if (h === 14 && short(b, 12))
+    check(crc(b.subarray(0, h)) === 0, 'FIT header CRC failed')
+  const size = h + int(b, 4) + 2
+  check(size >= b.length, 'Inconsistent FIT length')
+  const date = readIdentity(b.subarray(0, size - 2), 4)
+  return { size, date }
+}
 function readIdentity(b: Uint8Array, kind: 4) {
   const h = b[0]
   let i = h

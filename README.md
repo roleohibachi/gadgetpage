@@ -1,6 +1,6 @@
 # GadgetPage
 
-Experimental, foreground-only Garmin transfers over Web Bluetooth. Target devices are the Forerunner 920XT first and fēnix 7S second. On the 920XT firmware 10.20, the new test activity matched its USB copy byte for byte. The fēnix 7S remains untested.
+Experimental, foreground-only Garmin transfers over Web Bluetooth. Target devices are the Forerunner 920XT first and fēnix 7S second. On the 920XT firmware 10.20, the new test activity matched its USB copy byte for byte. All four legacy filter values returned one activity while USB showed 28. Direct reads at unlisted indices 41 and 39 recovered historical activities. The watch honored 128-byte range requests while reporting the full file size. Firmware 10.20 rejected the newer File Access listing with status 2 and error 201 (unknown protobuf message). The fēnix 7S remains untested.
 
 ## Run the page
 
@@ -29,6 +29,12 @@ Keep the tab visible and the screen awake. Cancel or disconnect ends the app ses
 - src/garmin.ts runs one operation at a time, handling device information, capability negotiation, supported file types and the legacy directory transfer protocol. Writes are serialized, with 19 bytes of framed data plus a one-byte channel for Multi-Link. There is no MTU probing or automatic replay. A stalled write times out after 12 seconds and a missing protocol response after 20 seconds.
 - src/wire.ts implements COBS, packet and running CRCs, directory parsing and FIT checks. File checks cover header, size, CRC and file_id type, not every record or sport-specific constraint. The download limit is 64 MiB.
 - No file deletion, archive flags, watch settings, time updates or setup-wizard completion commands are sent. Initial vendor onboarding may still be needed. The browser and OS manage Bluetooth bonding.
+- Connection diagnostics → Check newer file protocol requests the first File Access page without excluding synced files. It reports counts only and leaves archive flags alone. A timeout closes the connection.
+- Reliable Multi-Link, full protobuf file sync, calendar scheduling, chained FIT files, ANT+, USB watch transfer and background sync are outside this prototype. A watch requiring newer sync may report an empty or incomplete directory. Stock iOS Safari lacks Web Bluetooth.
+
+**List older** checks five preceding indices per tap, requesting the first 128 bytes of each unlisted file. The date comes from FIT file creation time. Download fetches and checks the full file. The watch may report the full size before sending a partial response. If the data exceeds the requested range, the scan stops and disconnects. Reconnect and use the full-file option under diagnostics.
+
+**Try earlier indices** reads the directory and tries up to five preceding indices below the lowest listed activity index, skipping listed files. Enter a starting index to resume manually. After a successful transfer the field advances to the next lower index. It stops at the first verified activity and offers the file for download. Index order does not establish recording date. Compare the result with a known recording. Other file types are discarded in memory.
 
 ## Development
 
