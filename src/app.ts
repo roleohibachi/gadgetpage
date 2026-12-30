@@ -303,9 +303,11 @@ async function loadWaypoints(items: { index: number }[]) {
       label.className = 'point'
       const name = point.name || 'Point ' + (i + 1)
       label.textContent = name
-      const position = document.createElement('a')
-      position.href = 'geo:' + point.lat.toFixed(6) + ',' + point.lon.toFixed(6)
-      position.textContent = point.lat.toFixed(6) + ', ' + point.lon.toFixed(6)
+      const position = document.createElement('small')
+      const mapLink = document.createElement('a')
+      mapLink.href = 'geo:' + point.lat.toFixed(6) + ',' + point.lon.toFixed(6)
+      mapLink.textContent = point.lat.toFixed(6) + ', ' + point.lon.toFixed(6)
+      position.append(mapLink)
       label.append(position)
       const get = document.createElement('button')
       get.textContent = 'Download'
