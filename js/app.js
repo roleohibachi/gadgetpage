@@ -87,15 +87,36 @@ function failed(current, e) {
     close(e.message + retry + warning);
 }
 async function displayRecent() {
-    const allowed = await bluetooth?.getDevices?.().catch(() => undefined);
     recent.replaceChildren();
     for (const item of recentWatches()) {
-        const device = allowed?.find(d => d.id === item.id);
         const row = document.createElement('div');
         const reconnect = document.createElement('button');
         reconnect.textContent = 'Reconnect ' + item.name;
         reconnect.disabled = !bluetooth;
-        reconnect.onclick = () => openWatch(device);
+        reconnect.onclick = async () => {
+            if (link || reconnect.disabled)
+                return;
+            reconnect.disabled = true;
+            try {
+                if (!bluetooth?.getDevices) {
+                    log('Remembered watch lookup unavailable in this browser');
+                }
+                else {
+                    const allowed = await bluetooth.getDevices();
+                    const device = allowed.find(d => d.id === item.id);
+                    log('Remembered watch lookup returned ' + allowed.length + ' permitted device(s); match ' + (device ? 'found' : 'not found'));
+                    if (device)
+                        return void openWatch(device);
+                }
+            }
+            catch (e) {
+                log('Remembered watch lookup failed: ' + e.name);
+            }
+            finally {
+                reconnect.disabled = !bluetooth;
+            }
+            status.textContent = 'Chrome needs you to select the watch again. Choose a watch below.';
+        };
         const forget = document.createElement('button');
         forget.className = 'forget';
         forget.textContent = 'Forget';
@@ -593,43 +614,53 @@ async function enableOffline() {
     }
 }
 async function receiveShare() {
-  const url = new URL(location.href)
-  const id = url.searchParams.get('share')
-  const error = url.searchParams.get('shareError')
-  if (!id && !error) return
-  url.searchParams.delete('share')
-  url.searchParams.delete('shareError')
-  history.replaceState(null, '', url.href)
-  kind.value = '5'
-  updateKind()
-  if (error) {
-    el('filename').textContent = error === 'large' ? 'File exceeds 8 MiB limit' : 'Could not receive the shared file. Try choosing it manually.'
-    return
-  }
-  try {
-    if (!id || !/^[0-9a-f-]{36}$/i.test(id)) throw new Error('Invalid share')
-    const scope = new URL('./', location.href).href
-    const cache = await caches.open('gadgetpage-shares-' + scope)
-    const key = new URL('shared/' + id, scope).href
-    const response = await cache.match(key)
-    if (!response) throw new Error('Shared file is no longer available')
-    await cache.delete(key)
-    const data = new Uint8Array(await response.arrayBuffer())
-    const name = decodeURIComponent(response.headers.get('X-File-Name') || 'shared.fit')
-    let type
-    for (const candidate of [5, 6, 8]) {
-      try { validateFit(data, candidate); type = candidate; break } catch { /* Try another FIT type. */ }
+    const url = new URL(location.href);
+    const id = url.searchParams.get('share');
+    const error = url.searchParams.get('shareError');
+    if (!id && !error)
+        return;
+    url.searchParams.delete('share');
+    url.searchParams.delete('shareError');
+    history.replaceState(null, '', url.href);
+    kind.value = '5';
+    updateKind();
+    if (error) {
+        el('filename').textContent = error === 'large' ? 'File exceeds 8 MiB limit' : 'Could not receive the shared file. Try choosing it manually.';
+        return;
     }
-    if (!type) throw new Error('This is not a valid FIT workout, course, or locations file.')
-    kind.value = String(type)
-    updateKind()
-    const transfer = new DataTransfer()
-    transfer.items.add(new File([data], name, { type: 'application/octet-stream' }))
-    file.files = transfer.files
-    await file.onchange?.(new Event('change'))
-  } catch (e) {
-    el('filename').textContent = e.message || 'Could not receive the shared file.'
-  }
+    try {
+        if (!id || !/^[0-9a-f-]{36}$/i.test(id))
+            throw new Error('Invalid share');
+        const scope = new URL('./', location.href).href;
+        const cache = await caches.open('gadgetpage-shares-' + scope);
+        const key = new URL('shared/' + id, scope).href;
+        const response = await cache.match(key);
+        if (!response)
+            throw new Error('Shared file is no longer available');
+        await cache.delete(key);
+        const data = new Uint8Array(await response.arrayBuffer());
+        const name = decodeURIComponent(response.headers.get('X-File-Name') || 'shared.fit');
+        let type;
+        for (const candidate of [5, 6, 8]) {
+            try {
+                validateFit(data, candidate);
+                type = candidate;
+                break;
+            }
+            catch { /* Try another FIT type. */ }
+        }
+        if (!type)
+            throw new Error('This is not a valid FIT workout, course, or locations file.');
+        kind.value = String(type);
+        updateKind();
+        const transfer = new DataTransfer();
+        transfer.items.add(new File([data], name, { type: 'application/octet-stream' }));
+        file.files = transfer.files;
+        await file.onchange?.(new Event('change'));
+    }
+    catch (e) {
+        el('filename').textContent = e.message || 'Could not receive the shared file.';
+    }
 }
 void displayRecent();
 void enableOffline();

@@ -95,15 +95,31 @@ function failed(current: Link, e: Error) {
   close(e.message + retry + warning)
 }
 async function displayRecent() {
-  const allowed = await bluetooth?.getDevices?.().catch(() => undefined)
   recent.replaceChildren()
   for (const item of recentWatches()) {
-    const device = allowed?.find(d => d.id === item.id)
     const row = document.createElement('div')
     const reconnect = document.createElement('button')
     reconnect.textContent = 'Reconnect ' + item.name
     reconnect.disabled = !bluetooth
-    reconnect.onclick = () => openWatch(device)
+    reconnect.onclick = async () => {
+      if (link || reconnect.disabled) return
+      reconnect.disabled = true
+      try {
+        if (!bluetooth?.getDevices) {
+          log('Remembered watch lookup unavailable in this browser')
+        } else {
+          const allowed = await bluetooth.getDevices()
+          const device = allowed.find(d => d.id === item.id)
+          log('Remembered watch lookup returned ' + allowed.length + ' permitted device(s); match ' + (device ? 'found' : 'not found'))
+          if (device) return void openWatch(device)
+        }
+      } catch (e) {
+        log('Remembered watch lookup failed: ' + (e as Error).name)
+      } finally {
+        reconnect.disabled = !bluetooth
+      }
+      status.textContent = 'Chrome needs you to select the watch again. Choose a watch below.'
+    }
     const forget = document.createElement('button')
     forget.className = 'forget'
     forget.textContent = 'Forget'
