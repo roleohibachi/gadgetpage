@@ -111,3 +111,7 @@ For a first course test, save the included gp-course.fit, select **Courses**, ch
 ## Workout transfer test
 
 The included gp-test.fit was generated with Garmin FIT SDK 21.223.0. It contains a running workout named GP Test 1min with one 60-second step and an open target. Save it locally, select the file and tap Send to watch. Check for the name and duration under Training → My Workouts. The 920XT advertised activity and monitoring types only during the directory handshake. The user confirmed a successful GP Test 1min upload over BLE on the 920XT despite that limited file type list.
+
+### Share a FIT file on Android
+
+Install GadgetPage from Chrome while online and wait for **Available offline**. Share a FIT workout, course, or locations file from another app and choose GadgetPage. The file stays on the device, is checked, and is prepared for transfer; connect the watch and tap **Send to watch**. Sharing also works offline after installation. Availability in the share sheet depends on the sending app and its file type; use the file picker if GadgetPage is not offered.

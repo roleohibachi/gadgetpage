@@ -1,0 +1,20 @@
+{
+  "name": "GadgetPage",
+  "short_name": "GadgetPage",
+  "description": "Transfer workouts, courses and waypoints to your Garmin watch.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#112e36",
+  "theme_color": "#112e36",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ],
+  "share_target": {
+    "action": "share",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": { "files": [{ "name": "file", "accept": [".fit", "application/vnd.garmin.fit", "application/fit", "application/octet-stream"] }] }
+  }
+}

@@ -5,7 +5,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 const files = [
   'js/zip.js', 'js/locations.js', 'js/course.js', 'vendor/fit-route/encoder.js', 'vendor/fit-route/types.js',
   'vendor/fit-route/mesg.js', 'vendor/fit-route/crc.js', 'vendor/fit-route/LICENCE',
-  'index.html', 'style.css', 'js/app.js', 'js/ble.js', 'js/garmin.js',
+  'index.html', 'style.css', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'js/app.js', 'js/ble.js', 'js/garmin.js',
   'js/wire.js', 'gp-test.fit', 'gp-course.fit', 'gp-course.gpx', 'README.md', 'LICENSE',
 ]
 const worker = readFileSync('src/service-worker.js', 'utf8')
